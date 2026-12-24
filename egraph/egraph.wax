@@ -1,0 +1,242 @@
+/* egraph: equality saturation over code. Laws and rules grow an e-graph that holds every form of the code they make
+   equal and loses none; then the smallest form is taken out:
+     algebra = law(data(a * b), data(b * a)) + rule(data(a * b / b), data(a))
+     simplify(data(b * a / b), algebra)     # a
+   A rule set `rules {…}` rewrites one way until nothing fits, so it cannot hold `a * b = b * a`; an e-graph can. */
+use code
+
+# the bounds of one saturation: past them the graph stops growing and says so
+NODE_LIMIT := 10000
+ROUND_LIMIT := 30
+
+# --- code as a head and its parts ----------------------------------------------------------------------------------
+
+/* The parts of code that hold more code, `a` and `b` of `a * b`, `x` and `y` of `f(x, y)`; the label tells everything
+   else, so two codes with one label differ in their parts alone. A sample of the label's code rebuilds it. */
+class Form { label: text, parts: list<Node>, sample: Node }
+form_of(written: Node) as Form := {
+	code = ungrouped(written)
+	match code {
+		List([Symbol("Call"), Symbol(op), ...operands], Round, Space) => Form("operation ${op} ${#operands}", operands, code)
+		Key(called, Op.None, List(arguments, bracket, separator)) => Form("call ${called} ${text(bracket)} ${#arguments}", arguments, code)
+		Key(left, op, right) => Form("pair ${text(op)}", [left, right], code)
+		List(items, bracket, separator) => Form("list ${text(bracket)} ${text(separator)} ${#items}", items, code)
+		_ => Form("leaf ${show(code)}", [], code)
+	}
+}
+# the sample's code with other parts in their places
+rebuilt(sample: Node, parts: list<Node>) as Node := match sample {
+	List([Symbol("Call"), Symbol(op), ...operands], Round, Space) => List([Symbol("Call"), Symbol(op)] + parts, Round, Space)
+	Key(called, Op.None, List(arguments, bracket, separator)) => Key(called, Op.None, List(parts, bracket, separator))
+	Key(left, op, right) => Key(parts#1, op, parts#2)
+	List(items, bracket, separator) => List(parts, bracket, separator)
+	_ => sample
+}
+# `(a * b)` is the code a * b
+ungrouped(code: Node) as Node := match code {
+	List([inner], Round, separator) => ungrouped(inner)
+	_ => code
+}
+
+# --- rules ---------------------------------------------------------------------------------------------------------
+
+/* In a pattern every name in an operand's place is a variable; a call's name and every number stand for themselves:
+   in `data(f(a) + 0)`, a is a variable, f and 0 are not. */
+enum Pattern { Variable(name: text), Shape(label: text, parts: list<Pattern>, sample: Node) }
+class Rule { from: Pattern, to: Pattern }
+
+# code of the shape `from` also has the shape `to`, one way
+rule(from: Node, to: Node) as list<Rule> := {
+	if not binds_all(from, to) { raise "egraph: ${to} names a variable that ${from} does not bind" }
+	[Rule(pattern_of(from), pattern_of(to))]
+}
+# both ways; a way whose result names a variable the other side lacks is left out (`a / a = 1`)
+law(a: Node, b: Node) as list<Rule> := directed(a, b) + directed(b, a)
+directed(from: Node, to: Node) as list<Rule> := if binds_all(from, to) then rule(from, to) else []
+binds_all(from: Node, to: Node) as bool := {
+	bound = variables_of(pattern_of(from))
+	variables_of(pattern_of(to)).all(name => bound.contains(name))
+}
+pattern_of(written: Node) as Pattern := match ungrouped(written) {
+	Symbol(name) => Pattern.Variable(name)
+	code => {
+		form = form_of(code)
+		Pattern.Shape(form.label, form.parts.map(pattern_of), form.sample)
+	}
+}
+variables_of(pattern: Pattern) as list<text> := match pattern {
+	Variable(name) => [name]
+	Shape(label, parts, sample) => parts.flat_map(variables_of)
+}
+
+# --- the e-graph ---------------------------------------------------------------------------------------------------
+
+# Classes of equal code are numbered from 0; an e-node is a label over classes, one for each part.
+class ENode { label: text, parts: list<int> }
+class EGraph {
+	parents: list<int> = [] # union-find: each class's parent, a root its own
+	members: list<list<ENode>> = [] # the e-nodes of each root
+	known: map<text, int> = {} # an e-node's key to its class, so the same e-node is made once
+	samples: map<text, Node> = {} # code of each label
+	size: int = 0 # the e-nodes in the graph
+}
+root(graph: EGraph, id: int) as int := {
+	at = id
+	while graph.parents[at] != at { at = graph.parents[at] }
+	at
+}
+roots(graph: EGraph) as list<int> := (0 .. #graph.parents).filter(id => graph.parents[id] == id)
+canonical(graph: EGraph, node: ENode) as ENode := ENode(node.label, node.parts.map(part => root(graph, part)))
+key_of(node: ENode) as text := "${node.label}|${node.parts.join(",")}"
+
+# the class of the e-node, a new one unless the graph has it
+added(graph: EGraph, label: text, parts: list<int>, sample: Node) as int := {
+	node = canonical(graph, ENode(label, parts))
+	key = key_of(node)
+	if graph.known.has(key) { return root(graph, graph.known[key]) }
+	id = #graph.parents
+	graph.parents.add(id)
+	graph.members.add([node])
+	graph.known[key] = id
+	graph.samples[label] = sample
+	graph.size += 1
+	id
+}
+code_added(graph: EGraph, code: Node) as int := {
+	form = form_of(code)
+	added(graph, form.label, form.parts.map(part => code_added(graph, part)), form.sample)
+}
+# two classes made one, the older one's number kept; no when they were one already
+merged(graph: EGraph, a: int, b: int) as bool := {
+	kept = min(root(graph, a), root(graph, b))
+	gone = max(root(graph, a), root(graph, b))
+	if kept == gone { return no }
+	graph.parents[gone] = kept
+	graph.members[kept] = graph.members[kept] + graph.members[gone]
+	graph.members[gone] = []
+	yes
+}
+/* congruence restored after merges: e-nodes whose parts became the same classes are one e-node and their classes one
+   class, until nothing changes */
+rebuild(graph: EGraph) := {
+	changed = yes
+	while changed {
+		changed = no
+		graph.known = {}
+		graph.size = 0
+		equal_classes: list<list<int>> = []
+		for id in roots(graph) {
+			kept: list<ENode> = []
+			for member in graph.members[id] {
+				node = canonical(graph, member)
+				key = key_of(node)
+				if not graph.known.has(key) {
+					graph.known[key] = id
+					kept.add(node)
+				} else if graph.known[key] != id { equal_classes.add([graph.known[key], id]) }
+			}
+			graph.members[id] = kept
+			graph.size += #kept
+		}
+		for pair in equal_classes { if merged(graph, pair#1, pair#2) { changed = yes } }
+	}
+}
+
+# --- matching ------------------------------------------------------------------------------------------------------
+
+# every way the pattern fits an e-node of the class: the class each variable stands for, beyond those bound already
+matches(graph: EGraph, pattern: Pattern, class_id: int, bound: map<text, int>) as list<map<text, int>> := {
+	id = root(graph, class_id)
+	match pattern {
+		Variable(name) => if not bound.has(name) then [bound_too(bound, name, id)] else if root(graph, bound[name]) == id then [bound] else []
+		Shape(label, parts, sample) => graph.members[id].filter(node => node.label == label).flat_map(node => parts_matches(graph, parts, node.parts, bound))
+	}
+}
+bound_too(bound: map<text, int>, name: text, id: int) as map<text, int> := {
+	extended = copy(bound)
+	extended[name] = id
+	extended
+}
+parts_matches(graph: EGraph, patterns: list<Pattern>, classes: list<int>, bound: map<text, int>) as list<map<text, int>> := {
+	(0 .. #patterns).fold([bound], (found, at) => found.flat_map(binding => matches(graph, patterns[at], classes[at], binding)))
+}
+# the class of the pattern's code, its variables standing for the classes bound
+instantiated(graph: EGraph, pattern: Pattern, bound: map<text, int>) as int := match pattern {
+	Variable(name) => bound[name]
+	Shape(label, parts, sample) => added(graph, label, parts.map(part => instantiated(graph, part, bound)), sample)
+}
+
+# --- saturation ----------------------------------------------------------------------------------------------------
+
+# a rule's result to be made equal to a class
+class Finding { result: Pattern, bound: map<text, int>, id: int }
+/* every rule applied at every class, round by round, until a round adds nothing or `done()`, as when both sides of
+   `equal` are one class: ø; else the limit that stopped it */
+saturate(graph: EGraph, rules: list<Rule>, done: () -> bool) as text? := {
+	for turn in 1 to ROUND_LIMIT {
+		if done() { return ø }
+		findings = roots(graph).flat_map(id => rules.flat_map(each => matches(graph, each.from, id, {}).map(bound => Finding(each.to, bound, id))))
+		changed = no
+		for finding in findings {
+			if graph.size > NODE_LIMIT {
+				rebuild(graph)
+				return "the limit of ${NODE_LIMIT} nodes in round ${turn}"
+			}
+			if merged(graph, instantiated(graph, finding.result, finding.bound), finding.id) { changed = yes }
+		}
+		rebuild(graph)
+		if not changed { return ø }
+	}
+	"the limit of ${ROUND_LIMIT} rounds"
+}
+warn_stopped(word: text, limit: text) := warn("egraph: ${word} stopped at ${limit}, before the laws were exhausted")
+
+# --- extraction ----------------------------------------------------------------------------------------------------
+
+# a class's smallest code so far and its size: how many e-nodes it is made of
+class Smallest { size: int, node: ENode }
+smallest_forms(graph: EGraph) as map<int, Smallest> := {
+	best: map<int, Smallest> = {}
+	changed = yes
+	while changed {
+		changed = no
+		for id in roots(graph) {
+			for node in graph.members[id] {
+				parts = node.parts.map(part => root(graph, part))
+				if parts.all(part => best.has(part)) {
+					size = 1 + parts.map(part => best[part].size).sum
+					if not best.has(id) or size < best[id].size {
+						best[id] = Smallest(size, node)
+						changed = yes
+					}
+				}
+			}
+		}
+	}
+	best
+}
+code_of(graph: EGraph, best: map<int, Smallest>, id: int) as Node := {
+	node = best[root(graph, id)].node
+	rebuilt(graph.samples[node.label], node.parts.map(part => code_of(graph, best, part)))
+}
+
+# --- the words -----------------------------------------------------------------------------------------------------
+
+# the smallest code the rules make equal to `code`, read back as written, so it has the parentheses its operations need
+simplify(code: Node, rules: list<Rule>) as Node := {
+	graph = EGraph()
+	start = code_added(graph, code)
+	limit = saturate(graph, rules, () => no)
+	if limit != ø { warn_stopped("simplify", limit) }
+	parse(text(code_of(graph, smallest_forms(graph), start)))
+}
+# whether the rules prove the two codes equal; no after a warning about a limit proves nothing
+equal(a: Node, b: Node, rules: list<Rule>) as bool := {
+	graph = EGraph()
+	left = code_added(graph, a)
+	right = code_added(graph, b)
+	one_class = () => root(graph, left) == root(graph, right)
+	limit = saturate(graph, rules, one_class)
+	if limit != ø and not one_class() { warn_stopped("equal", limit) }
+	one_class()
+}

@@ -1,0 +1,17 @@
+# outcome tests of the egraph package: wax test_egraph.wax
+use "egraph.wax"
+
+commutative = law(data(a * b), data(b * a))
+algebra = commutative + rule(data(a * 1), data(a)) + rule(data(a + 0), data(a)) + rule(data(a * 0), data(0)) + rule(data(a * b + a * c), data(a * (b + c)))
+
+# commutativity, which a rule set `rules {…}` cannot hold, lets b * a / b meet the shape a * b / b
+assert simplify(data(b * a / b), commutative + rule(data(a * b / b), data(a))) == data(a)
+assert simplify(data(x * y + y * z), algebra) == data(y * (x + z))
+assert simplify(data((x + 0) * (y * 0)), rule(data(a + 0), data(a)) + rule(data(a * 0), data(0))) == data(0)
+assert simplify(data(f(x * 1, g(y + 0))), rule(data(a * 1), data(a)) + rule(data(a + 0), data(a))) == data(f(x, g(y)))
+assert equal(data(p * (q * r)), data(r * q * p), commutative)
+assert not equal(data(p * q), data(q * q), commutative)
+# laws that never saturate stop at a limit with a warning, still giving the smallest form found
+endless = commutative + law(data(a * b / c), data(a * (b / c))) + rule(data(a / a), data(1)) + rule(data(a * 1), data(a))
+assert simplify(data(2 * y / 2), endless) == data(y)
+print "egraph: 7 checks passed"

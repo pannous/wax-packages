@@ -1,0 +1,9 @@
+#!/usr/bin/env wax
+# wax example.wax: simplify finds the smallest form the laws make equal, equal proves two forms the same
+use "egraph.wax"
+
+algebra = law(data(a * b), data(b * a)) + rule(data(a * 1), data(a)) + rule(data(a + 0), data(a)) + rule(data(a * 0), data(0)) + rule(data(a * b + a * c), data(a * (b + c)))
+print simplify(data(x * y + y * z), algebra)
+print simplify(data((x + 0) * (y * 0)), algebra)
+print equal(data(p * (q * r)), data(r * q * p), algebra)
+print equal(data(p * q), data(q * q), algebra)
