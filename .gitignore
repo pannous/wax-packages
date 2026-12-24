@@ -2,3 +2,6 @@
 *_example.png
 *_example.svg
 probes/
+
+# the packages a package here uses, fetched on its first run
+packages/

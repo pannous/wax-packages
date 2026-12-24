@@ -1,7 +1,7 @@
 #!/usr/bin/env wax
 # wax example.wax: a small picture printed as SVG, and a bar chart saved as svg_example.svg
 use "svg.wax"
-use "../colors/colors.wax"
+use colors
 use file
 
 sky = from_hex("#87ceeb")

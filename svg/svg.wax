@@ -1,6 +1,6 @@
 /* svg: pictures as SVG text, for a web page or a file, and a bar chart in one call; a shape is an element of the standard
    module xml, which writes them */
-use "../colors/colors.wax"
+use colors
 use color
 use math
 use xml
