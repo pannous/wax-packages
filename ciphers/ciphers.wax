@@ -1,0 +1,79 @@
+# ciphers: the classic hand ciphers and Morse code; letters keep their case, everything else passes unchanged
+
+ALPHABET := "abcdefghijklmnopqrstuvwxyz"
+is_letter(c: text) as bool := ALPHABET.contains(c.lower)
+
+# the letter's place in the alphabet, from 0, changed by `moved`, wrapping around; any other character as it is
+replaced(c: text, moved: (int) -> int) as text := {
+	if not is_letter(c) { return c }
+	letter = ALPHABET[moved(ord(c.lower) - ord("a")) % #ALPHABET]
+	if c == c.lower then letter else letter.upper
+}
+# each letter moved `shift` places along the alphabet
+caesar(message: text, shift: int) as text := message.codepoints.map(c => replaced(c, place => place + shift)).join("")
+uncaesar(message: text, shift: int) as text := caesar(message, -shift)
+rot13(message: text) as text := caesar(message, 13)
+# a → z, b → y, …: its own inverse
+atbash(message: text) as text := message.codepoints.map(c => replaced(c, place => -1 - place)).join("")
+
+# each letter moved by the next letter of the key (a: 0 places); other characters use none of the key up
+vigenere(message: text, key: text) as text := moved_by_key(message, key, 1)
+unvigenere(message: text, key: text) as text := moved_by_key(message, key, -1)
+moved_by_key(message: text, key: text, direction: int) as text := {
+	if key is empty or not key.codepoints.all(is_letter) {
+		raise "ciphers: a Vigenère key is one or more letters, not \"${key}\""
+	}
+	shifts = key.lower.codepoints.map(c => direction * (ord(c) - ord("a")))
+	used = 0
+	written = ""
+	for c in message.codepoints {
+		written += caesar(c, shifts[used % #shifts])
+		if is_letter(c) { used += 1 }
+	}
+	written
+}
+
+# International Morse code: letters apart by a space, words by " / "
+MORSE: map<text, text> := {
+	a: ".-"
+	b: "-..."
+	c: "-.-."
+	d: "-.."
+	e: "."
+	f: "..-."
+	g: "--."
+	h: "...."
+	i: ".."
+	j: ".---"
+	k: "-.-"
+	l: ".-.."
+	m: "--"
+	n: "-."
+	o: "---"
+	p: ".--."
+	q: "--.-"
+	r: ".-."
+	s: "..."
+	t: "-"
+	u: "..-"
+	v: "...-"
+	w: ".--"
+	x: "-..-"
+	y: "-.--"
+	z: "--.."
+	"0": "-----"
+	"1": ".----"
+	"2": "..---"
+	"3": "...--"
+	"4": "....-"
+	"5": "....."
+	"6": "-...."
+	"7": "--..."
+	"8": "---.."
+	"9": "----."
+}
+WORD_GAP := " / "
+to_morse(message: text) as text := message.lower.words.map(word => word.codepoints.map(signal_of).join(" ")).join(WORD_GAP)
+signal_of(c: text) as text := MORSE.get(c) ?? raise "ciphers: Morse code here has letters and digits, not \"${c}\""
+from_morse(code: text) as text := code.split(WORD_GAP).map(word => word.words.map(letter_of).join("")).join(" ")
+letter_of(signal: text) as text := MORSE.keys.find(c => MORSE[c] == signal) ?? raise "ciphers: no Morse signal ${signal}"

@@ -1,0 +1,13 @@
+# outcome tests of the ciphers package: wax test_ciphers.wax
+use "ciphers.wax"
+
+assert caesar("Hello, World!", 3) == "Khoor, Zruog!"
+assert uncaesar("Khoor, Zruog!", 3) == "Hello, World!"
+assert caesar("abc", -29) == "xyz"
+assert rot13(rot13("Wax")) == "Wax"
+assert atbash("abc XYZ") == "zyx CBA"
+assert vigenere("attack at dawn", "lemon") == "lxfopv ef rnhr"
+assert unvigenere("lxfopv ef rnhr", "lemon") == "attack at dawn"
+assert to_morse("SOS help") == "... --- ... / .... . .-.. .--."
+assert from_morse("... --- ... / .... . .-.. .--.") == "sos help"
+print "ciphers: 9 checks passed"

@@ -1,0 +1,11 @@
+#!/usr/bin/env wax
+# wax example.wax: a message through each cipher and back
+use "ciphers.wax"
+
+message = "Hello, World!"
+print caesar(message, 3)
+print uncaesar(caesar(message, 3), 3)
+print atbash(message)
+print vigenere("attack at dawn", "lemon")
+print to_morse("wax packages")
+print from_morse("... --- ...")
