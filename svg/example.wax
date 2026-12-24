@@ -1,0 +1,13 @@
+#!/usr/bin/env wax
+# wax example.wax: a small picture printed as SVG, and a bar chart saved as svg_example.svg
+use "svg.wax"
+use "../colors/colors.wax"
+use file
+
+sky = from_hex("#87ceeb")
+print svg(120, 80, [
+	circle(60, 40, 25, mix(sky, from_hex("#ffd700"), 0.8)),
+	line(0, 70, 120, 70, from_hex("#228b22"), width: 4),
+	label(8, 16, "sun & sky", from_hex("#003366"))
+], background: sky)
+write("svg_example.svg", bar_chart([3, 5, 2, 8]))

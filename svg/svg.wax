@@ -1,0 +1,85 @@
+/* svg: pictures as SVG text, for a web page or a file, and a bar chart in one call; a shape is an element of the standard
+   module xml, which writes them */
+use "../colors/colors.wax"
+use color
+use math
+use xml
+
+# --- the shapes ---
+
+shape(name: text, attributes: map<text, text>, children: list<Element> = []) as Element := Element(name, attributes, children, "")
+# a number as SVG writes it, to a hundredth of a pixel
+coordinate(value: float) as text := "${round_to(value, 2)}"
+points_text(points: list<list<float>>) as text := points.map(point => point.map(coordinate).join(",")).join(" ")
+
+rect(x: float, y: float, width: float, height: float, fill: Color) as Element := {
+	shape("rect", {
+		x: coordinate(x)
+		y: coordinate(y)
+		width: coordinate(width)
+		height: coordinate(height)
+		fill: hex_text(fill)
+	})
+}
+circle(x: float, y: float, radius: float, fill: Color) as Element := {
+	shape("circle", { cx: coordinate(x), cy: coordinate(y), r: coordinate(radius), fill: hex_text(fill) })
+}
+line(x1: float, y1: float, x2: float, y2: float, stroke: Color, width: float = 1) as Element := {
+	shape("line", {
+		x1: coordinate(x1)
+		y1: coordinate(y1)
+		x2: coordinate(x2)
+		y2: coordinate(y2)
+		stroke: hex_text(stroke)
+		"stroke-width": coordinate(width)
+	})
+}
+# lines through the points [x, y], and the filled shape they enclose
+polyline(points: list<list<float>>, stroke: Color, width: float = 1) as Element := {
+	shape("polyline", {
+		points: points_text(points)
+		stroke: hex_text(stroke)
+		"stroke-width": coordinate(width)
+		fill: "none"
+	})
+}
+polygon(points: list<list<float>>, fill: Color) as Element := shape("polygon", {
+	points: points_text(points)
+	fill: hex_text(fill)
+})
+label(x: float, y: float, words: text, fill: Color, size: float = 12) as Element := {
+	shape("text", {
+		x: coordinate(x)
+		y: coordinate(y)
+		"font-size": coordinate(size)
+		"font-family": "sans-serif"
+		fill: hex_text(fill)
+	}, [Element("", {}, [], words)])
+}
+
+# --- the pictures ---
+
+# the whole picture: its shapes in drawing order on a background
+svg(width: float, height: float, shapes: list<Element>, background: Color = white) as text := {
+	to_xml(shape("svg", {
+		xmlns: "http://www.w3.org/2000/svg"
+		width: coordinate(width)
+		height: coordinate(height)
+		viewBox: "0 0 ${coordinate(width)} ${coordinate(height)}"
+	}, [rect(0, 0, width, height, background)] + shapes))
+}
+
+# the room above the highest bar for its value, and the gap around each bar
+VALUE_HEIGHT := 20
+GAP := 2
+VALUE_COLOR := color(0x333333)
+# one bar per value, scaled to the height, in rainbow colors, each value written above its bar
+bar_chart(values: list<float>, width: float = 300, height: float = 200) as text := {
+	bar_width = width / #values
+	colors = rainbow(#values)
+	svg(width, height, (0 .. #values).flat_map(at => {
+		bar_height = (height - VALUE_HEIGHT) * values[at] / max(values)
+		left = at * bar_width + GAP
+		[rect(left, height - bar_height, bar_width - 2 * GAP, bar_height, colors[at]), label(left + GAP, height - bar_height - 2 * GAP, "${values[at]}", VALUE_COLOR)]
+	}))
+}

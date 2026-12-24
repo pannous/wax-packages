@@ -1,0 +1,18 @@
+# outcome tests of the svg package: wax test_svg.wax
+use "svg.wax"
+use xml
+
+picture = svg(120, 80, [
+	circle(60, 40, 25, color("#ffd700")),
+	line(0, 70, 120, 70, green, width: 4),
+	polygon([[0, 0], [10, 0], [5, 8.5]], blue),
+	label(8, 16, "sun & sky", black)
+])
+assert picture.contains("<circle cx=\"60\" cy=\"40\" r=\"25\" fill=\"#ffd700\"/>")
+assert picture.contains("stroke-width=\"4\"")
+assert picture.contains("points=\"0,0 10,0 5,8.5\"")
+assert picture.contains(">sun &amp; sky</text>")
+assert parse_xml(picture).name == "svg"
+# the background and one bar a value
+assert #xml_find_all(parse_xml(bar_chart([3, 5, 2, 8])), "rect") == 5
+print "svg: 6 checks passed"
