@@ -1,0 +1,19 @@
+# outcome tests of the colors package: wax test_colors.wax
+use "colors.wax"
+
+orange_web = from_hex("#ff8800")
+assert to_hex(orange_web) == "#ff8800"
+assert to_hex(from_hex("f80")) == "#ff8800"
+assert to_hex(hsl(120, 1, 0.5)) == "#00ff00"
+assert to_hsl(orange_web).hue ≈ 32
+assert round(to_hsl(from_hex("#ff0088")).hue) == 328
+assert to_hsl(gray).saturation == 0
+assert to_hex(mix(black, white)) == "#808080"
+assert to_hex(lighten(black, 0.5)) == to_hex(darken(white, 0.5))
+assert to_hex(complement(from_hex("#ff0000"))) == "#00ffff"
+assert triad(orange_web).map(to_hex) == ["#ff8800", "#00ff88", "#8800ff"]
+assert gradient(black, white, 3).map(to_hex) == ["#000000", "#808080", "#ffffff"]
+assert #rainbow(6) == 6
+assert contrast(black, white) ≈ 21
+assert text_color_on(from_hex("#202040")) == white
+print "colors: 14 checks passed"

@@ -1,0 +1,69 @@
+# colors: palettes, hsl and contrast on top of the standard module color
+use color
+use math
+
+# "#ff8800", "ff8800" or "#f80" as a color, and "#ff8800" back
+from_hex(css: text) as Color := color(css)
+to_hex(c: Color) as text := hex_text(c)
+
+# hue in degrees, saturation and lightness from 0 to 1, as CSS writes hsl()
+class Hsl { hue: float, saturation: float, lightness: float }
+hsl(hue: float, saturation: float, lightness: float) as Color := {
+	value = lightness + saturation * min(lightness, 1 - lightness)
+	hsv(hue, if value == 0 then 0.0 else 2 * (1 - lightness / value), value)
+}
+to_hsl(c: Color) as Hsl := {
+	lights = channels(c)
+	red_light = lights#1
+	green_light = lights#2
+	blue_light = lights#3
+	high = max(lights)
+	low = min(lights)
+	spread = high - low
+	lightness = (high + low) / 2
+	if spread == 0 { return Hsl(0.0, 0.0, lightness) }
+	sector = if high == red_light {
+		(green_light - blue_light) / spread
+	} else if high == green_light {
+		(blue_light - red_light) / spread + 2
+	} else {
+		(red_light - green_light) / spread + 4
+	}
+	Hsl((sector * HUE_SECTOR + HUE_DEGREES) % HUE_DEGREES, spread / (1 - abs(2 * lightness - 1)), lightness)
+}
+
+# the share `amount`, from 0 to 1, of the way to white or to black
+lighten(c: Color, amount: float) as Color := mix(c, white, amount)
+darken(c: Color, amount: float) as Color := mix(c, black, amount)
+# `count` colors from a to b, both included
+gradient(a: Color, b: Color, count: int) as list<Color> := (0 .. count).map(at => mix(a, b, at / (count - 1)))
+
+# the color turned around the color wheel
+rotate_hue(c: Color, degrees: float) as Color := {
+	turned = to_hsl(c)
+	hsl(turned.hue + degrees, turned.saturation, turned.lightness)
+}
+complement(c: Color) as Color := rotate_hue(c, 180)
+triad(c: Color) as list<Color> := [0, 120, 240].map(degrees => rotate_hue(c, degrees))
+analogous(c: Color) as list<Color> := [-30, 0, 30].map(degrees => rotate_hue(c, degrees))
+RAINBOW_SATURATION := 0.8
+RAINBOW_LIGHTNESS := 0.5
+# `count` hues spread evenly, as for the lines of a chart
+rainbow(count: int) as list<Color> := (0 .. count).map(at => hsl(HUE_DEGREES * at / count, RAINBOW_SATURATION, RAINBOW_LIGHTNESS))
+
+/* WCAG 2: how much each of red, green and blue adds to a color's brightness, and the light its contrast ratio assumes
+   around the screen */
+LUMINANCE_WEIGHTS := [0.2126, 0.7152, 0.0722]
+AMBIENT_LIGHT := 0.05
+linear(light: float) as float := if light <= 0.04045 then light / 12.92 else ((light + 0.055) / 1.055) ^ 2.4
+luminance(c: Color) as float := {
+	lights = channels(c)
+	(0 .. #lights).map(at => LUMINANCE_WEIGHTS[at] * linear(lights[at])).sum
+}
+# the contrast ratio, from 1 (none) to 21 (black on white); 4.5 is enough for text
+contrast(a: Color, b: Color) as float := {
+	lights = [luminance(a), luminance(b)]
+	(max(lights) + AMBIENT_LIGHT) / (min(lights) + AMBIENT_LIGHT)
+}
+# black or white, whichever reads better on the background
+text_color_on(background: Color) as Color := if contrast(background, black) >= contrast(background, white) then black else white

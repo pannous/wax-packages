@@ -1,0 +1,9 @@
+#!/usr/bin/env wax
+# wax example.wax: a palette made from one color
+use "colors.wax"
+
+base = from_hex("#ff8800")
+print "triad: ${triad(base).map(to_hex).join(" ")}"
+print "analogous: ${analogous(base).map(to_hex).join(" ")}"
+print "to white: ${gradient(base, white, 4).map(to_hex).join(" ")}"
+print "text on it: ${text_color_on(base)}, contrast ${round_to(contrast(base, text_color_on(base)), 2)}"
