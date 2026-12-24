@@ -1,0 +1,8 @@
+/* uniscript: what the uniscript package's C library offers beyond the standard module uniscript, whose uniscript(source)
+   and unicode_to_uniscript(t) every program has */
+use uniscript_c
+
+# the source with its opener-like inline tags in explicit form: <:alpha> is \:alpha
+explicit(source: text) as text := uniscript_explicit(source)
+# what in the source has no Unicode counterpart, a line for each, none for a source that converts whole
+problems(source: text) as list<text> := uniscript_warnings(source).lines.filter(line => line is not empty)

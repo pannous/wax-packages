@@ -1,0 +1,7 @@
+# a proxy: the package lives in its own repository, its release the tag v1.0.10 there; uniscript.wax is the binding to
+# its prebuilt C library
+description: "readable ASCII names for Unicode: what the C library offers beyond the standard module uniscript"
+repository: pannous/uniscript
+version: 1.0.10
+library: "c/ffi/uniscript_c"
+license: MIT

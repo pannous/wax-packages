@@ -1,0 +1,8 @@
+#!/usr/bin/env wax
+# wax example.wax: readable names for Unicode, and what a source says that Unicode cannot
+use "uniscript.wax"
+
+print uniscript(«\:alpha + \:beta»)
+print unicode_to_uniscript("α")
+print explicit("<:alpha>")
+print problems("<:upper q>")

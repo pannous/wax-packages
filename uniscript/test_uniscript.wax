@@ -1,0 +1,9 @@
+# outcome tests of the uniscript package: wax test_uniscript.wax
+use "uniscript.wax"
+
+assert uniscript(«\:alpha + \:beta») == "α + β"
+assert unicode_to_uniscript("α") == "<:alpha>"
+assert explicit("<:alpha>") == «\:alpha»
+assert problems(«\:alpha») is empty
+assert #problems("<:upper q>") == 1
+print "uniscript: 5 checks passed"
