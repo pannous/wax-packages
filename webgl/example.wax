@@ -1,0 +1,14 @@
+#!/usr/bin/env wax
+# wax --no-window example.wax: a star, a triangle and a bar chart's colors on a grid, saved as webgl_example.png
+use "webgl.wax"
+use draw
+
+canvas(200, 100)
+clear(white)
+grid(20, color(0xE0E0E0))
+star(50, 50, 40, 16, 5, orange)
+triangle: list<list<float>> = [[130, 20], [190, 20], [160, 80]]
+fill_polygon(triangle, with_alpha(red, 0.5))
+outline(triangle, red, 2)
+canvas.save("./webgl_example.png")
+print "drew webgl_example.png"

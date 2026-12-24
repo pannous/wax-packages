@@ -1,0 +1,39 @@
+/* webgl: filled polygons, stars, grids and bar charts on the canvas of the standard module draw. Points are [x, y] in
+   pixels, y down. */
+use color
+use draw
+use geometry
+use math
+
+# the polygon's border, back to its first point
+outline(points: list<list<float>>, color: Color, width: float = 1.0) := polyline(points + [points#1], color, width)
+# the pixels whose centers lie in the polygon
+fill_polygon(points: list<list<float>>, color: Color) := {
+	box = bounding_box(points)
+	shaded(box[0][0], box[0][1], box[1][0], box[1][1], color, (column, row) => if point_in_polygon([column + 0.5, row + 0.5], points) then 1.0 else 0.0)
+}
+
+# the corners of a star of `spikes` points around x, y, the first one straight up, tips and notches in turn
+star_points(x: float, y: float, outer: float, inner: float, spikes: int) as list<list<float>> := (0 .. 2 * spikes).map(at => {
+	radius = if at % 2 == 0 then outer else inner
+	[x + radius * sin(pi * at / spikes), y - radius * cos(pi * at / spikes)]
+})
+star(x: float, y: float, outer: float, inner: float, spikes: int, color: Color) := fill_polygon(star_points(x, y, outer, inner, spikes), color)
+
+# lines every `spacing` pixels over the whole canvas
+grid(spacing: int, color: Color) := {
+	for column in 0 to canvas().width ÷ spacing { rect(column * spacing, 0, 1, canvas().height, color) }
+	for row in 0 to canvas().height ÷ spacing { rect(0, row * spacing, canvas().width, 1, color) }
+}
+
+GAP := 1
+BAR_SATURATION := 0.7
+BAR_VALUE := 0.9
+# one bar per value, scaled to the canvas height, hues around the color wheel
+bar_chart(values: list<float>) := {
+	width = canvas().width / #values
+	for at in 0 .. #values {
+		height = canvas().height * values[at] / max(values)
+		rect(at * width + GAP, canvas().height - height, width - 2 * GAP, height, hsv(HUE_DEGREES * at / #values, BAR_SATURATION, BAR_VALUE))
+	}
+}

@@ -1,0 +1,29 @@
+# outcome tests of the webgl package: wax --no-window test_webgl.wax
+use "webgl.wax"
+use draw
+
+pixel(x: int, y: int) as Color := canvas().pixels[y * canvas().width + x]
+
+canvas(100, 100)
+clear(white)
+star(50, 50, 40, 16, 5, orange)
+assert pixel(50, 50) == orange
+assert pixel(50, 15) == orange
+assert pixel(5, 5) == white
+fill_polygon([[0, 0], [10, 0], [10, 10], [0, 10]], blue)
+assert pixel(9, 9) == blue
+assert pixel(10, 10) == white
+clear(white)
+outline([[10, 10], [90, 10], [90, 90], [10, 90]], black, 3)
+assert pixel(10, 50) == black
+assert pixel(50, 50) == white
+clear(white)
+grid(20, gray)
+assert pixel(20, 33) == gray
+assert pixel(33, 33) == white
+clear(white)
+bar_chart([1, 2])
+assert pixel(25, 40) == white
+assert pixel(25, 60) == hsv(0, 0.7, 0.9)
+assert pixel(75, 10) == hsv(180, 0.7, 0.9)
+print "webgl: 12 checks passed"
