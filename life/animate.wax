@@ -1,0 +1,19 @@
+#!/usr/bin/env wax
+# wax animate.wax: a glider crossing a 24 by 24 world in a window, 40 generations
+use "life.wax"
+use draw
+
+SIDE := 24
+CELL_SIZE := 8
+GENERATIONS := 40
+
+canvas(SIDE * CELL_SIZE, SIDE * CELL_SIZE)
+world = place(GLIDER, SIDE, SIDE, 1, 1)
+for generation in 1 to GENERATIONS {
+	clear(paper)
+	draw_world(world, CELL_SIZE, purple)
+	show()
+	sleep 50ms
+	world = step(world)
+}
+print "after ${GENERATIONS} generations: ${population(world)} cells alive"

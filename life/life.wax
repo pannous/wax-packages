@@ -1,0 +1,41 @@
+/* life: Conway's Game of Life on a grid that wraps around its edges. A world is a list of rows, each a list of 0 (dead)
+   and 1 (alive); world_of and picture_of read and write it as text, # alive and . dead */
+use draw
+
+ALIVE := "#"
+DEAD := "."
+# "#.#\n.#." is [[1, 0, 1], [0, 1, 0]]
+world_of(picture: text) as list<list<int>> := picture.trim.lines.map(row => row.codepoints.map(c => if c == ALIVE then 1 else 0))
+picture_of(world: list<list<int>>) as text := world.map(row => row.map(cell => if cell == 1 then ALIVE else DEAD).join("")).join("\n")
+
+GLIDER := world_of(".#.\n..#\n###")
+BLINKER := world_of("###")
+
+# a pattern in a bigger empty world, its top left corner at column x, row y, counted from 0
+place(pattern: list<list<int>>, width: int, height: int, x: int, y: int) as list<list<int>> := {
+	(0 .. height).map(row => (0 .. width).map(column => cell_of(pattern, column - x, row - y)))
+}
+# the pattern's cell, dead outside it
+cell_of(pattern: list<list<int>>, column: int, row: int) as int := {
+	if row >= 0 and row < #pattern and column >= 0 and column < #pattern[row] then pattern[row][column] else 0
+}
+
+# how many of the eight cells around column x, row y live
+neighbours(world: list<list<int>>, x: int, y: int) as int := {
+	[-1, 0, 1].flat_map(down => [-1, 0, 1].map(right => world[(y + down) % #world][(x + right) % #world[0]])).sum - world[y][x]
+}
+# a cell is born with 3 neighbours and lives on with 2 or 3
+next_cell(cell: int, around: int) as int := if around == 3 or cell == 1 and around == 2 then 1 else 0
+# the next generation
+step(world: list<list<int>>) as list<list<int>> := {
+	(0 .. #world).map(y => (0 .. #world[y]).map(x => next_cell(world[y][x], neighbours(world, x, y))))
+}
+run(world: list<list<int>>, generations: int) as list<list<int>> := (0 .. generations).fold(world, (now, generation) => step(now))
+population(world: list<list<int>>) as int := world.map(row => row.sum).sum
+
+# the living cells as squares of `size` pixels on draw's canvas
+draw_world(world: list<list<int>>, size: int, color: Color = ink) := {
+	for y in 0 .. #world {
+		for x in 0 .. #world[y] { if world[y][x] == 1 { rect(x * size, y * size, size, size, color) } }
+	}
+}

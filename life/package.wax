@@ -1,0 +1,4 @@
+# the folder is the package: life.wax is its module, the tag life@1.0.0 this release
+description: "Conway's Game of Life on a wrapping grid, as text or on the canvas"
+version: 1.0.0
+license: MIT

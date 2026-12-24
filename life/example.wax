@@ -1,0 +1,8 @@
+#!/usr/bin/env wax
+# wax example.wax: a glider, 4 generations later one cell further right and down
+use "life.wax"
+
+world = place(GLIDER, 8, 8, 1, 1)
+print picture_of(world)
+print ""
+print picture_of(run(world, 4))

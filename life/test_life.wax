@@ -1,0 +1,16 @@
+# outcome tests of the life package: wax --no-window test_life.wax
+use "life.wax"
+use draw
+
+assert picture_of(step(place(BLINKER, 5, 5, 1, 2))) == ".....\n..#..\n..#..\n..#..\n....."
+glider = place(GLIDER, 8, 8, 1, 1)
+assert population(run(glider, 4)) == 5
+assert run(glider, 4) == place(GLIDER, 8, 8, 2, 2)
+# 32 generations carry it once around the 8 by 8 world
+assert run(glider, 32) == glider
+canvas(16, 16)
+clear(white)
+draw_world(glider, 2, black)
+assert canvas().pixels[2 * 16 + 4] == black
+assert canvas().pixels[0] == white
+print "life: 6 checks passed"
