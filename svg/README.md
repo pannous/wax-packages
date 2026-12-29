@@ -3,7 +3,7 @@
 SVG pictures as text, for a web page or a file, and a bar chart in one call.  
 
 ```wax
-use "packages/svg/svg.wax"
+use svg
 print svg(120, 80, [circle(60, 40, 25, color("#ffd700")), label(8, 16, "sun & sky", black)])
 print bar_chart([3, 5, 2, 8])
 ```

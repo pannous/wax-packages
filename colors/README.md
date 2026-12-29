@@ -4,7 +4,7 @@ Palettes, hsl and contrast on top of the standard module `color`, whose `Color`,
 it works with, so a palette color fills a `rect` of `use draw` as it is.  
 
 ```wax
-use "packages/colors/colors.wax"
+use colors
 base = from_hex("#ff8800")
 print triad(base).map(to_hex)         # ["#ff8800", "#00ff88", "#8800ff"]
 print to_hex(lighten(base, 0.5))      # #ffc480

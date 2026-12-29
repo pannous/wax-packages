@@ -5,7 +5,7 @@ form they make equal to the code and lose none, then the smallest form is taken 
 one way until nothing fits; an e-graph can hold a law like `a * b = b * a`.  
 
 ```wax
-use "packages/egraph/egraph.wax"
+use egraph
 algebra = law(data(a * b), data(b * a)) + rule(data(a * 1), data(a)) + rule(data(a * b + a * c), data(a * (b + c)))
 print simplify(data(x * y + y * z), algebra)                 # y * (x + z)
 print equal(data(p * (q * r)), data((r * q) * p), algebra)   # yes

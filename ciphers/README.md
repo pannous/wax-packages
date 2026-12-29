@@ -3,7 +3,7 @@
 The classic hand ciphers and Morse code. Letters keep their case; spaces, digits and punctuation pass unchanged.  
 
 ```wax
-use "packages/ciphers/ciphers.wax"
+use ciphers
 print caesar("Hello, World!", 3)              # Khoor, Zruog!
 print vigenere("attack at dawn", "lemon")     # lxfopv ef rnhr
 print to_morse("SOS")                         # ... --- ...

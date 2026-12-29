@@ -4,7 +4,7 @@ Conway's Game of Life on a grid that wraps around its edges. A world is a list o
 `world_of` and `picture_of` read and write it as text, `#` alive and `.` dead.  
 
 ```wax
-use "packages/life/life.wax"
+use life
 world = place(GLIDER, 8, 8, 1, 1)
 print picture_of(run(world, 4))               # the glider, one cell further right and down
 ```

@@ -4,7 +4,7 @@ Filled polygons, stars, grids and bar charts on the canvas of the standard modul
 pixels, y down.  
 
 ```wax
-use "packages/webgl/webgl.wax"
+use webgl
 use draw
 canvas(200, 100)
 clear(white)
