@@ -7,7 +7,6 @@ The package registry of the [Wax](https://github.com/pannous/wax) language: one 
 | [ciphers](ciphers) | Caesar, ROT13, Atbash, Vigenère and Morse code |  
 | [colors](colors) | hsl, palettes and contrast on top of the standard module `color` |  
 | [egraph](egraph) | equality saturation over code: the smallest form under laws, and whether two forms are equal |  
-| [geometry](geometry) | regular polygons, rectangles and perimeters on top of the standard module `geometry` |  
 | [life](life) | Conway's Game of Life, as text or on the canvas |  
 | [svg](svg) | SVG pictures and bar charts as text |  
 | [uniscript](uniscript) | two more words of the [uniscript](https://github.com/pannous/uniscript) library, readable names for Unicode |  
@@ -15,24 +14,28 @@ The package registry of the [Wax](https://github.com/pannous/wax) language: one 
 
 ## Using a package  
 
-Wax does not fetch packages by name: `use colors` finds only a `colors.wax` beside the program or in Wax's own library.  
-Clone the registry into your project as `packages` and use a package by its path:  
-
-```sh
-git clone https://github.com/pannous/wax-packages packages
-```
+`use colors` is enough: the first run fetches the package from this registry into `packages/colors` and prints the commit  
+it took. A module beside the program or in Wax's own library comes first.  
 
 ```wax
-use "packages/colors/colors.wax"
+use colors
 print to_hex(complement(from_hex("#ff8800")))   # #0077ff
 ```
 
+`wax fetch colors` fetches without running anything. A line in the file `packages.wax` of your project keeps one version:  
+
+```yaml
+colors: 1.0.0
+```
+
+Without it the first fetch takes the highest version, and a package already fetched stays as it is.  
 A program sees the words of the modules it uses itself, not of those a package uses. The release `1.0.0` of `colors` is  
-the git tag `colors@1.0.0`: `git -C packages checkout colors@1.0.0` puts the whole registry at that state.  
+the git tag `colors@1.0.0`. `uniscript` is not fetched yet, as it stands for a repository of its own.  
 
 ## Adding a package  
 
-1. A folder named like the package with its module `<name>.wax`. It may use a neighbour, `use "../colors/colors.wax"`.  
+1. A folder named like the package with its module `<name>.wax`. It uses a neighbour by name,  
+   `use colors`: a fetched package reads only its own files.  
 2. `package.wax`, a short manifest: `description`, `version` and `license`.  
 3. `example.wax`, a program that shows the package at work, and `test_<name>.wax`, which checks its results with  
    `assert`. Run both in the folder, with `--no-window` where they draw.  

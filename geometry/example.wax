@@ -1,6 +1,0 @@
-#!/usr/bin/env wax
-# wax example.wax: a hexagon, measured by the package and the standard library
-use "geometry.wax"
-
-hexagon = regular_polygon([0, 0], 1, 6)
-print "a hexagon of radius 1: area ${round_to(polygon_area(hexagon), 3)}, perimeter ${round_to(perimeter(hexagon), 3)}"

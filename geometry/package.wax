@@ -1,4 +1,0 @@
-# the folder is the package: geometry.wax is its module, the tag geometry@1.0.0 this release
-description: "regular polygons, rectangles and perimeters on top of the standard module geometry"
-version: 1.0.0
-license: MIT
