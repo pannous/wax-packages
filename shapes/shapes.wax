@@ -296,7 +296,10 @@ union(a: Area, b: Area, grid: float = 0) as Area := union([a, b], grid)
 union(areas: list<Area>, grid: float = 0) as Area := {
 	finest = grid_for(areas.flat_map(a => points_of(a)), 0)
 	borders = areas.filter(a => not empty(a)).map(a => segments(a.polygons, finest, 1, 0))
-	snapped(dissolved(borders, finest, checked), grid)
+	outline = without_shared(borders.flatten)
+	# neighbours leave little but their outline, which goes in one piece; areas that overlap are joined group by group
+	whole = if 2 * #outline <= borders.map(border => #border).sum then area_within(checked(arrangement(outline)), finest, covered) else dissolved(borders, finest, checked)
+	snapped(whole, grid)
 }
 
 # so many neighbours are joined at once, then so many of the joined: borders deep inside go early
