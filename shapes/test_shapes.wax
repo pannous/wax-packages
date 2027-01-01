@@ -8,6 +8,7 @@ close(a: float, b: float) as bool := abs(a - b) <= NEAR
 park = polygon([[0, 0], [8, 0], [8, 6], [0, 6]], holes: [[[3, 2], [5, 2], [5, 4], [3, 4]]])
 field = polygon([[6, -1], [12, -1], [10, 5]])
 square = polygon([[0, 0], [1, 0], [1, 1], [0, 1]])
+circle = points_of(buffer(Points([[0, 0]]), 1, corners: 6))
 
 # measures: a hole takes away from the area and adds to the border
 assert area(park) == 44
@@ -33,6 +34,11 @@ assert empty(intersection(square, transformed(square, p => [p[0] + 1, p[1]])))
 frame = tiles.filter(tile => not contains(tile, [0.55, 0.55]))
 assert #rings(union(frame)) == 2
 assert close(area(union(frame)), 0.99)
+# 12 triangles that meet at one point stay apart, and between them and a disc around the point lie 12 gaps
+blades = (0 .. 12).map(at => polygon([[0, 0], circle[2 * at], circle[2 * at + 1]]))
+assert #parts(union(blades)) == 12
+assert #parts(difference(polygon(circle), union(blades))) == 12
+assert close(area(union(blades)) * 2, area(polygon(circle)))
 # every point of the result on a grid
 coarse = union([park, field], grid: 0.5)
 assert points_of(coarse).all(p => p[0] * 2 == round(p[0] * 2) and p[1] * 2 == round(p[1] * 2))
