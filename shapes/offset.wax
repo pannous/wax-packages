@@ -10,6 +10,11 @@ QUARTER := pi / 2
 # edges this many times as long as what the crossing takes of them are cut short at the crossing, which changes nothing else
 ROOMY := 4.0
 
+# a notch is bridged where its mouth is no wider than this part of an arc's edge
+NARROW := 0.5
+# so many points of a notch are looked at together; a longer one goes in several rounds
+LOOKED_AHEAD := 32
+
 # without points that the next one repeats, a last one that repeats the first included
 distinct(ring: list<list<float>>) as list<list<float>> := (0 .. #ring).filter(at => ring[at] != ring[(at + 1) % #ring]).map(at => ring[at])
 # the circle around a point, clockwise from the right as shapely's, with so many edges to a quarter
@@ -20,7 +25,7 @@ circle_ring(center: list<float>, radius: float, corners: int) as list<list<float
 /* the ring moved to its right by the distance, to its left by a negative one, with so many edges to a quarter circle.
    A line is the ring there and back. */
 offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list<float>> := {
-	points = distinct(ring)
+	points = bridged(distinct(ring), distance, 2 * abs(distance) * sin(QUARTER / corners / 2) * NARROW)
 	count = #points
 	if count < 2 { return circle_ring(ring[0], distance, corners) }
 	lengths = (0 .. count).map(at => edge_length(points[at], points[(at + 1) % count]))
@@ -60,4 +65,41 @@ edge_length(a: list<float>, b: list<float>) as float := sqrt((b[0] - a[0]) * (b[
 # the point at the distance to the right of a corner, seen along a direction turned by the angle
 moved(corner: list<float>, x: float, y: float, angle: float, distance: float) as list<float> := {
 	[corner[0] + distance * (y * cos(angle) + x * sin(angle)), corner[1] - distance * (x * cos(angle) - y * sin(angle))]
+}
+
+/* the ring without its narrow notches on the side it moves to, which the buffer covers from both ends of their mouth:
+   straight over the mouth it comes out farther by no more than the arcs, drawn in edges, stay back, times the square
+   of NARROW. Without this every corner in a notch sends two long edges across all others. */
+bridged(ring: list<list<float>>, distance: float, width: float) as list<list<float>> := {
+	kept: list<list<float>> = []
+	at = 0
+	while at < #ring {
+		kept.add(ring[at])
+		at = past_notch(ring, at, distance, width)
+	}
+	if #kept == #ring then ring else bridged(kept, distance, width)
+}
+# where the widest notch that starts at a point ends, or the next point if none does
+past_notch(ring: list<list<float>>, start: int, distance: float, width: float) as int := {
+	end = start + 1
+	look = start + 1
+	while look <= #ring and look <= start + LOOKED_AHEAD and edge_length(ring[start], ring[look % #ring]) <= width {
+		if look > start + 1 and is_notch(ring, start, look, distance) { end = look }
+		look += 1
+	}
+	end
+}
+# whether the points between two all lie beside the straight way from one to the other, away from where the ring moves
+is_notch(ring: list<list<float>>, start: int, end: int, distance: float) as bool := {
+	a = ring[start]
+	b = ring[end % #ring]
+	across = b[0] - a[0]
+	up = b[1] - a[1]
+	for at in start + 1 .. end {
+		x = ring[at][0] - a[0]
+		y = ring[at][1] - a[1]
+		along = x * across + y * up
+		if along < 0 or along > across * across + up * up or (across * y - up * x) * distance < 0 { return no }
+	}
+	across != 0 or up != 0
 }
