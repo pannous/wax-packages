@@ -30,8 +30,19 @@ An area that crosses itself is refused with an error; `repaired(area)` makes a v
 surround an odd number of times). Polygons of one area must not overlap: `union` of `parts` joins them.  
 
 Results were compared with [shapely](https://github.com/shapely/shapely) 2 on thousands of plain, touching, thin and  
-random areas: overlays differ by less than 10^-8 of the area. Shapely is faster: overlays take about 5 times as long  
-here, unions of hundreds of areas 4 to 25 times, buffers and Voronoi cells 10 to 25 times.  
+random areas: overlays differ by less than 10^-8 of the area. Times of shapely and of this package, best of five:  
+
+| work | shapely | shapes |  
+|---|---|---|  
+| 669 unions of two areas | 45 ms | 325 ms |  
+| 7648 cells joined to 89 areas | 236 ms | 135 ms |  
+| union of 300 round areas | 9 ms | 208 ms |  
+| 89 ragged areas, each buffered by about its width | 61 ms | 33 ms |  
+| 1338 areas with few, far corners, buffered by 2 | 277 ms | 3700 ms |  
+| Voronoi cells of 10000 points | 22 ms | 280 ms |  
+
+A notch whose mouth is narrower than half an edge of a buffer's arcs is bridged, which moves the border out by less than  
+1 % of the distance with 3 corners to a quarter circle and 0.03 % with 16.  
 
 Written from published papers, named in each file, without code of another library. The overlay is snap rounding  
 (Hobby 1999) with exact orientation tests (Dekker 1971).  

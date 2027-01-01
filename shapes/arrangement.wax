@@ -340,11 +340,13 @@ without_shared(segments: list<Segment>) as list<Segment> := {
 # the place of a segment that takes this one back, or UNCUT, and this one put down for a later one to find
 partner(segments: list<Segment>, slots: list<int>, gone: list<bool>, at: int) as int := {
 	s = segments[at]
-	slot = (((s.ax + s.bx) as int) % HASH_PRIMES[0] * 31 + ((s.ay + s.by) as int) % HASH_PRIMES[1]) % #slots
+	slot = ((s.ax + s.bx as int) % HASH_PRIMES[0] * 31 + (s.ay + s.by as int) % HASH_PRIMES[1]) % #slots
 	while slots[slot] != UNCUT {
 		other = slots[slot]
 		t = segments[other]
-		if not gone[other] and t.ax == s.bx and t.ay == s.by and t.bx == s.ax and t.by == s.ay and t.first == s.first and t.second == s.second { return other }
+		if not gone[other] and t.ax == s.bx and t.ay == s.by and t.bx == s.ax and t.by == s.ay and t.first == s.first and t.second == s.second {
+			return other
+		}
 		slot = (slot + 1) % #slots
 	}
 	slots[slot] = at

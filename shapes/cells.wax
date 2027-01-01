@@ -1,5 +1,5 @@
 /* Voronoi cells: for each site the part of a box nearer to it than to any other. A cell starts as the whole box and is
-   cut along the line half way to each neighbour. A corner is reckoned from the sites that meet there, always in the
+   cut along the line half way to each neighbour, unless the triangles around the site give it whole. A corner is reckoned from the sites that meet there, always in the
    same order, so all cells around it get the same floats. */
 use fast
 use "box_tree.wax"
@@ -28,13 +28,67 @@ cells(points: list<list<float>>, box: Box) as list<list<list<float>>> := {
 	firsts = first_here(points, same)
 	places = (0 .. #points).filter(at => firsts[at] == at)
 	sites = Sites(places.map(at => points[at]), box, size)
-	whole = [Corner(box.left, box.bottom, BELOW), Corner(box.right, box.bottom, RIGHT), Corner(box.right, box.top, ABOVE), Corner(box.left, box.top, LEFT)]
-	cells = fill(#places, whole)
-	each_neighbours(sites.points, (own, neighbour) => { cells[own] = cut(sites, own, neighbour, cells[own]) })
-	rings = with_shared_corners(cells, same)
+	mesh = mesh_of(sites.points)
+	corners = (0 .. #mesh.from ÷ 3).map(triangle => meeting(sites, mesh.from[3 * triangle], mesh.from[3 * triangle + 1], mesh.from[3 * triangle + 2]))
+	cells = whole_cells(sites, mesh, corners)
+	cut_cells(sites, mesh, corners, cells)
+	rings = with_shared_corners(corners, cells, same)
 	site_at = fill(#points, 0)
 	for at in 0 .. #places { site_at[places[at]] = at }
 	firsts.map(first => rings[site_at[first]])
+}
+no_corners() as list<int> := []
+/* the cells that lie within the box, as places of their corners: the middles of the triangles around the site. Empty
+   for those that do not, and where rounding has put the middles out of order. */
+whole_cells(sites: Sites, mesh: Mesh, middles: list<list<float>>) as list<list<int>> := {
+	box = sites.box
+	inside = middles.map(p => p[0] > box.left and p[0] < box.right and p[1] > box.bottom and p[1] < box.top)
+	cells = fill(#sites.points, no_corners())
+	done = fill(#sites.points, no)
+	for start in 0 .. #mesh.from {
+		own = mesh.from[start]
+		if not done[own] {
+			done[own] = yes
+			cells[own] = middles_around(sites, mesh, middles, inside, start)
+		}
+	}
+	cells
+}
+# the triangles around the point that the half edge starts from, counter-clockwise, or none if they make no whole cell
+middles_around(sites: Sites, mesh: Mesh, middles: list<list<float>>, inside: list<bool>, start: int) as list<int> := {
+	site = sites.points[mesh.from[start]]
+	around: list<int> = []
+	half = start
+	while #around == 0 or half != start {
+		triangle = half ÷ 3
+		next = mesh.other_half[preceding(half)]
+		if next == OUTSIDE or not inside[triangle] { return no_corners() }
+		# the side between two middles runs square to the way to the neighbour both have
+		neighbour = sites.points[mesh.from[preceding(half)]]
+		here = middles[triangle]
+		there = middles[next ÷ 3]
+		if (there[1] - here[1]) * (neighbour[0] - site[0]) < (there[0] - here[0]) * (neighbour[1] - site[1]) {
+			return no_corners()
+		}
+		around.add(triangle)
+		half = next
+	}
+	around
+}
+# the other cells, cut from the whole box; their corners are added to the corners
+cut_cells(sites: Sites, mesh: Mesh, corners: list<list<float>>, cells: list<list<int>>) := {
+	box = sites.box
+	whole = [Corner(box.left, box.bottom, BELOW), Corner(box.right, box.bottom, RIGHT), Corner(box.right, box.top, ABOVE), Corner(box.left, box.top, LEFT)]
+	cut_out = fill(#cells, whole)
+	each_neighbours(mesh, (own, neighbour) => {
+		if cells[own] is empty { cut_out[own] = cut(sites, own, neighbour, cut_out[own]) }
+	})
+	for own in 0 .. #cells {
+		if cells[own] is empty {
+			cells[own] = (0 .. #cut_out[own]).map(at => #corners + at)
+			for corner in cut_out[own] { corners.add([corner.x, corner.y]) }
+		}
+	}
 }
 # the corners without what is nearer to the neighbour; the same list where it cuts nothing off
 cut(sites: Sites, own: int, neighbour: int, corners: list<Corner>) as list<Corner> := {
@@ -114,18 +168,21 @@ middle_from(a: list<float>, b: list<float>, c: list<float>) as list<float> := {
 }
 square_way(a: list<float>, b: list<float>) as float := (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])
 
-/* the corners as rings, those at the same place made one: where more than three cells meet, each three of them give
-   the corner a little differently */
-with_shared_corners(cells: list<list<Corner>>, same: float) as list<list<list<float>>> := {
-	corners = cells.flatten.map(corner => [corner.x, corner.y])
+/* the cells as rings, corners at the same place made one: where more than three cells meet, each three of them give the
+   corner a little differently */
+with_shared_corners(corners: list<list<float>>, cells: list<list<int>>, same: float) as list<list<list<float>>> := {
 	firsts = first_here(corners, same)
-	start = 0
-	rings: list<list<list<float>>> = []
-	for cell in cells {
-		rings.add((start .. start + #cell).map(at => corners[firsts[at]]))
-		start += #cell
-	}
-	rings
+	cells.map(cell => {
+		ring: list<list<float>> = []
+		if #cell > 0 {
+			before = firsts[cell.last]
+			for at in cell {
+				if firsts[at] != before { ring.add(corners[firsts[at]]) }
+				before = firsts[at]
+			}
+		}
+		ring
+	})
 }
 # for each point the place of the first one no farther from it than `same` either way, which is its own if there is none
 first_here(points: list<list<float>>, same: float) as list<int> := {

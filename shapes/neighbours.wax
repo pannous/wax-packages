@@ -14,28 +14,33 @@ OUTSIDE := -1
 
 class Mesh {
 	xs: list<float>, ys: list<float>,
+	order: list<int>, # the points from left to right
 	from: list<int>, other_half: list<int>, # the same edge in the triangle beside it, or OUTSIDE
 	after: list<int>, before: list<int>, hull_half: list<int> # around the hull: the next point, the last one, the half edge to the next
 }
 
-# calls `visit` with the places of every two neighbours, both ways around; no two points may be at the same place
-each_neighbours(points: list<list<float>>, visit: (int, int) -> ø) := {
-	if #points < 2 { return ø }
+# the triangles of the points, none if they lie in one line; no two points may be at the same place
+mesh_of(points: list<list<float>>) as Mesh := {
+	if #points < 2 { return Mesh([], [], (0 .. #points).map(at => at), [], [], [], [], []) }
 	xs = scaled(points.map(p => p[0]), points.map(p => p[1]))
 	ys = scaled(points.map(p => p[1]), points.map(p => p[0]))
 	order = (0 .. #points).sorted(before: (a, b) => xs[a] < xs[b] or xs[a] == xs[b] and ys[a] < ys[b])
-	mesh = Mesh(xs, ys, [], [], fill(#points, 0), fill(#points, 0), fill(#points, OUTSIDE))
+	mesh = Mesh(xs, ys, order, [], [], fill(#points, 0), fill(#points, 0), fill(#points, OUTSIDE))
 	in_line = 2
 	while in_line < #order and turn(mesh, order[0], order[1], order[in_line]) == 0 { in_line += 1 }
-	if in_line == #order {
-		for at in 1 .. #order {
-			visit(order[at - 1], order[at])
-			visit(order[at], order[at - 1])
-		}
-		return ø
-	}
+	if in_line >= #order { return mesh }
 	start_hull(mesh, order.take(in_line), order[in_line])
 	for at in in_line + 1 .. #order { add_outside(mesh, order[at - 1], order[at]) }
+	mesh
+}
+# calls `visit` with the places of every two neighbours, both ways around
+each_neighbours(mesh: Mesh, visit: (int, int) -> ø) := {
+	if mesh.from is empty {
+		for at in 1 .. #mesh.order {
+			visit(mesh.order[at - 1], mesh.order[at])
+			visit(mesh.order[at], mesh.order[at - 1])
+		}
+	}
 	for half in 0 .. #mesh.from {
 		a = mesh.from[half]
 		b = mesh.from[following(half)]

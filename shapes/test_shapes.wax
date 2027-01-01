@@ -63,6 +63,14 @@ assert rings(cells[4]) == rings(cells[2])
 assert close(area(union(cells)), 48)
 assert #rings(union(cells)) == 1
 
+# one point has the whole box, points in one line a strip each, no point no cell
+assert area(voronoi([[1, 1]], around: box(0, 0, 8, 6))[0]) == 48
+assert voronoi([[1, 1], [5, 1], [3, 1]], around: box(0, 0, 8, 6)).map(cell => area(cell)) == [12, 24, 12]
+assert voronoi([], around: box(0, 0, 8, 6)) is empty
+# a notch too narrow to matter does not show in a wide buffer
+notched = polygon([[0, 0], [10, 0], [10, 10], [5.1, 10], [5, 9.9], [4.9, 10], [0, 10]])
+assert close(area(buffer(notched, 5)), area(buffer(area_of(box(0, 0, 10, 10)), 5)))
+
 # simpler lines, lines in small steps, points on a grid
 assert simplify(Lines([[[0, 0], [1, 0.1], [2, -0.1], [3, 5], [4, 6], [5, 7], [6, 8.1], [7, 9], [8, 9], [9, 9]]]), 1).lines == [[[0, 0], [2, -0.1], [3, 5], [7, 9], [9, 9]]]
 assert #rings(simplify(park, 100)) == 2

@@ -215,7 +215,7 @@ holds(border: Border, point: list<float>) as bool := {
 
 /* the Voronoi cells of the points within the box, in the order of the points: where each is the nearest. Points at the
    same place get the same cell, and one outside the box may get an empty one. */
-voronoi(points: list<list<float>>, around: Box) as list<Area> := cells(points, around).map(ring => ring_area(distinct(ring)))
+voronoi(points: list<list<float>>, around: Box) as list<Area> := cells(points, around).map(ring_area)
 ring_area(ring: list<list<float>>) as Area := if #ring < 3 then Area() else polygon(ring)
 
 # --- overlays ------------------------------------------------------------------------------------------------------
