@@ -19,7 +19,7 @@ HALF := 0.5
 CLEAR := 0.6
 # rounding an intersection can, rarely, leave a crossing behind: the pieces are then cut again, at most so often
 CUTTING_ROUNDS := 8
-UNCUT := -1
+NONE := -1
 
 /* A piece of border from a to b. Crossing it from its right to its left, the cover of the first operand grows by
    `first`, that of the second by `second`: both 0 or 1 for a border that keeps its area on the left. */
@@ -78,10 +78,10 @@ cut_both(cutting: Cutting, one: int, other: int) := {
 # the segment's pieces from cut to cut
 add_pieces(pieces: list<Segment>, cutting: Cutting, at: int) := {
 	s = cutting.segments[at]
-	if cutting.last_cut[at] == UNCUT { pieces.add(s) } else {
+	if cutting.last_cut[at] == NONE { pieces.add(s) } else {
 		cuts: list<Cut> = []
 		next = cutting.last_cut[at]
-		while next != UNCUT {
+		while next != NONE {
 			cuts.add(cutting.cuts[next])
 			next = cutting.cuts[next].next
 		}
@@ -98,12 +98,12 @@ add_pieces(pieces: list<Segment>, cutting: Cutting, at: int) := {
 # the segments in pieces that meet at their ends only
 cut_up(segments: list<Segment>) as list<Segment> := {
 	tree = box_tree(segments.map(square_around), in_order: yes)
-	cutting = Cutting(segments, [], segments.map(s => UNCUT), [])
+	cutting = Cutting(segments, [], segments.map(s => NONE), [])
 	each_meeting_pair(tree, (one, other) => cut_both(cutting, one, other))
 	for crossing in cutting.crossings {
 		x = crossing[0]
 		y = crossing[1]
-		for at in found(tree, x, y, x, y) { cut_where_passed(cutting, at, x, y) }
+		each_leaf(tree, x, y, x, y, leaf => cut_where_passed(cutting, leaf.first, x, y))
 	}
 	if cutting.cuts is empty { return segments }
 	pieces: list<Segment> = []
@@ -113,12 +113,14 @@ cut_up(segments: list<Segment>) as list<Segment> := {
 
 # --- 2. edges between nodes ----------------------------------------------------------------------------------------
 
-/* Edge e has two ways to go: way 2e from its first node to its second, way 2e + 1 back. `target`, `first` and `second`
-   are lists over ways: where a way leads, and the cover on its left. */
+/* Edge e has two ways to go: way 2e from its first node to its second, way 2e + 1 back. `target`, `clockwise`, `first`
+   and `second` are lists over ways: where a way leads, which way out of the same node comes next clockwise, and the
+   cover on its left. */
 class Arrangement {
 	xs: list<float> = [] # the nodes
 	ys: list<float> = []
-	ways: list<list<int>> = [] # the ways out of each node, counter-clockwise
+	way_out: list<int> = [] # one of the ways out of each node, or NONE
+	clockwise: list<int> = []
 	target: list<int> = []
 	first_step: list<int> = [] # how much more the left of a way is covered than its right
 	second_step: list<int> = []
@@ -133,7 +135,7 @@ HASH_PRIMES := [1000003, 999983]
 class Places { slots: list<int>, xs: list<float>, ys: list<float> }
 place(places: Places, x: float, y: float) as int := {
 	slot = ((x as int) % HASH_PRIMES[0] * 31 + (y as int) % HASH_PRIMES[1]) % #places.slots
-	while places.slots[slot] != UNCUT {
+	while places.slots[slot] != NONE {
 		at = places.slots[slot]
 		if places.xs[at] == x and places.ys[at] == y { return at }
 		slot = (slot + 1) % #places.slots
@@ -143,52 +145,78 @@ place(places: Places, x: float, y: float) as int := {
 	places.ys.add(y)
 	#places.xs - 1
 }
-no_ways() as list<int> := []
-# the pieces as edges, equal ones made one and those dropped that change no cover
+# the pieces as edges, equal ones made one; those that change no cover stay out of the circles around the nodes
 edges_of(pieces: list<Segment>) as Arrangement := {
-	places = Places(fill(4 * #pieces + 1, UNCUT), [], [])
-	known: map<int, int> = {}
-	most_nodes = 2 * #pieces
-	sources: list<int> = []
-	targets: list<int> = []
-	first_steps: list<int> = []
-	second_steps: list<int> = []
+	places = Places(fill(4 * #pieces + 1, NONE), [], [])
+	slots = fill(2 * #pieces + 1, NONE)
+	plane = Arrangement()
 	for piece in pieces {
 		a = place(places, piece.ax, piece.ay)
 		b = place(places, piece.bx, piece.by)
-		forwards = a < b
-		key = if forwards then a * most_nodes + b else b * most_nodes + a
-		edge = known.get(key) ?? UNCUT
-		if edge == UNCUT {
-			known[key] = #sources
-			sources.add(a)
-			targets.add(b)
-			first_steps.add(piece.first)
-			second_steps.add(piece.second)
-		} else {
-			sign = if sources[edge] == a then 1 else -1
-			first_steps[edge] += sign * piece.first
-			second_steps[edge] += sign * piece.second
+		slot = (min(a, b) * HASH_PRIMES[0] + max(a, b)) % #slots
+		while slots[slot] != NONE and not joins(plane, slots[slot], a, b) { slot = (slot + 1) % #slots }
+		if slots[slot] == NONE {
+			slots[slot] = #plane.target
+			add_way(plane, b)
+			add_way(plane, a)
 		}
+		way = if plane.target[slots[slot]] == b then slots[slot] else back(slots[slot])
+		plane.first_step[way] += piece.first
+		plane.first_step[back(way)] -= piece.first
+		plane.second_step[way] += piece.second
+		plane.second_step[back(way)] -= piece.second
 	}
-	plane = Arrangement(places.xs, places.ys, places.xs.map(x => no_ways()))
-	for edge in 0 .. #sources {
-		if first_steps[edge] != 0 or second_steps[edge] != 0 {
-			way = #plane.target
-			plane.target.add(targets[edge])
-			plane.target.add(sources[edge])
-			plane.first_step.add(first_steps[edge])
-			plane.first_step.add(-first_steps[edge])
-			plane.second_step.add(second_steps[edge])
-			plane.second_step.add(-second_steps[edge])
-			plane.ways[sources[edge]].add(way)
-			plane.ways[targets[edge]].add(way + 1)
-		}
+	plane.xs = places.xs
+	plane.ys = places.ys
+	plane.way_out = fill(#plane.xs, NONE)
+	for way in 0 .. #plane.target {
+		if plane.first_step[way] != 0 or plane.second_step[way] != 0 { link(plane, source(plane, way), way) }
 	}
-	for node in 0 .. #plane.ways {
-		if #plane.ways[node] > 2 { plane.ways[node] = plane.ways[node].sorted(before: (a, b) => earlier(plane, node, a, b)) }
-	}
+	for node in 0 .. #plane.xs { close_circle(plane, node) }
 	plane
+}
+# whether the way joins the nodes, in either direction
+joins(plane: Arrangement, way: int, a: int, b: int) as bool := {
+	target = plane.target[way]
+	source = plane.target[way + 1]
+	target == b and source == a or target == a and source == b
+}
+add_way(plane: Arrangement, target: int) := {
+	plane.target.add(target)
+	plane.first_step.add(0)
+	plane.second_step.add(0)
+	plane.clockwise.add(NONE)
+}
+# the way takes its place among those out of the node, which lead from the last to the first counter-clockwise
+link(plane: Arrangement, node: int, way: int) := {
+	before = NONE
+	after = plane.way_out[node]
+	while after != NONE and earlier(plane, node, way, after) {
+		before = after
+		after = plane.clockwise[after]
+	}
+	plane.clockwise[way] = after
+	if before == NONE { plane.way_out[node] = way } else { plane.clockwise[before] = way }
+}
+# the first way out of a node leads on to the last
+close_circle(plane: Arrangement, node: int) := {
+	way = plane.way_out[node]
+	if way != NONE {
+		while plane.clockwise[way] != NONE { way = plane.clockwise[way] }
+		plane.clockwise[way] = plane.way_out[node]
+	}
+}
+# the ways out of a node, clockwise
+each_way(plane: Arrangement, node: int, visit: int -> ø) := {
+	start = plane.way_out[node]
+	if start != NONE {
+		visit(start)
+		way = plane.clockwise[start]
+		while way != start {
+			visit(way)
+			way = plane.clockwise[way]
+		}
+	}
 }
 # whether way a leaves the node before way b, counter-clockwise from the right
 earlier(plane: Arrangement, node: int, a: int, b: int) as bool := {
@@ -211,13 +239,13 @@ group_of(plane: Arrangement, start: int, met: list<bool>) as list<int> := {
 	met[start] = yes
 	done = 0
 	while done < #group {
-		for way in plane.ways[group[done]] {
+		each_way(plane, group[done], way => {
 			node = plane.target[way]
 			if not met[node] {
 				met[node] = yes
 				group.add(node)
 			}
-		}
+		})
 		done += 1
 	}
 	group
@@ -233,8 +261,12 @@ leftmost(plane: Arrangement, nodes: list<int>) as int := {
 }
 # the last way counter-clockwise out of a leftmost node, so its left is the plane left of the node
 uppermost(plane: Arrangement, node: int) as int := {
-	best = plane.ways[node][0]
-	for way in plane.ways[node] { if side_of(plane, node, plane.target[best], plane.target[way]) > 0 { best = way } }
+	best = plane.way_out[node]
+	way = plane.clockwise[best]
+	while way != plane.way_out[node] {
+		if side_of(plane, node, plane.target[best], plane.target[way]) > 0 { best = way }
+		way = plane.clockwise[way]
+	}
 	best
 }
 # the cover just left of a node, from the edges a ray to the left crosses; none of them belongs to the node's own group
@@ -273,8 +305,8 @@ cover(plane: Arrangement, way: int, first: int, second: int) := {
 	plane.first[back(way)] = first - plane.first_step[way]
 	plane.second[back(way)] = second - plane.second_step[way]
 }
-/* the cover of one way carried around its nodes and on to the whole group; no when it comes back different, which
-   only edges that still cross can do */
+/* the cover of one way carried around its node and on to the whole group; no when it comes back different, which only
+   edges that still cross can do */
 spread(plane: Arrangement, start: int, covered: list<bool>, turned: list<bool>) as bool := {
 	waiting = [start]
 	while #waiting > 0 {
@@ -282,20 +314,22 @@ spread(plane: Arrangement, start: int, covered: list<bool>, turned: list<bool>) 
 		node = source(plane, way)
 		if not turned[node] {
 			turned[node] = yes
-			around = plane.ways[node]
-			at = around.index(way)
-			for step in 1 to #around {
-				next = around[(at + step) % #around]
-				first = plane.first[way] + plane.first_step[next]
-				second = plane.second[way] + plane.second_step[next]
+			entry = way
+			loop_open = yes
+			while loop_open {
+				if not turned[plane.target[way]] { waiting.add(back(way)) }
+				next = plane.clockwise[way]
+				# the right of a way is the left of the next one clockwise
+				first = plane.first[back(way)]
+				second = plane.second[back(way)]
 				if covered[next] { if plane.first[next] != first or plane.second[next] != second { return no } }
 				else {
 					cover(plane, next, first, second)
 					covered[next] = yes
 					covered[back(next)] = yes
 				}
-				waiting.add(back(next))
 				way = next
+				loop_open = way != entry
 			}
 		}
 	}
@@ -307,7 +341,7 @@ cover_all(plane: Arrangement) as bool := {
 	plane.second = fill(#plane.target, 0)
 	covered = fill(#plane.target, no)
 	turned = fill(#plane.xs, no)
-	met = plane.ways.map(ways => ways is empty)
+	met = plane.way_out.map(way => way == NONE)
 	groups: list<int> = []
 	for node in 0 .. #plane.xs { if not met[node] { groups.add(leftmost(plane, group_of(plane, node, met))) } }
 	tree = if #groups > 1 then box_tree((0 .. #plane.target ÷ 2).map(edge => edge_box(plane, edge)), in_order: yes) else BoxTree()
@@ -326,22 +360,22 @@ cover_all(plane: Arrangement) as bool := {
 /* the segments without every two that run the same way there and back, as the borders of neighbours do: together they
    change no cover. Both lie in one place of the table, since they have the same middle. */
 without_shared(segments: list<Segment>) as list<Segment> := {
-	slots = fill(2 * #segments + 1, UNCUT)
+	slots = fill(2 * #segments + 1, NONE)
 	gone = fill(#segments, no)
 	for at in 0 .. #segments {
 		other = partner(segments, slots, gone, at)
-		if other != UNCUT {
+		if other != NONE {
 			gone[at] = yes
 			gone[other] = yes
 		}
 	}
 	(0 .. #segments).filter(at => not gone[at]).map(at => segments[at])
 }
-# the place of a segment that takes this one back, or UNCUT, and this one put down for a later one to find
+# the place of a segment that takes this one back, or NONE, and this one put down for a later one to find
 partner(segments: list<Segment>, slots: list<int>, gone: list<bool>, at: int) as int := {
 	s = segments[at]
 	slot = ((s.ax + s.bx as int) % HASH_PRIMES[0] * 31 + (s.ay + s.by as int) % HASH_PRIMES[1]) % #slots
-	while slots[slot] != UNCUT {
+	while slots[slot] != NONE {
 		other = slots[slot]
 		t = segments[other]
 		if not gone[other] and t.ax == s.bx and t.ay == s.by and t.bx == s.ax and t.by == s.ay and t.first == s.first and t.second == s.second {
@@ -350,7 +384,7 @@ partner(segments: list<Segment>, slots: list<int>, gone: list<bool>, at: int) as
 		slot = (slot + 1) % #slots
 	}
 	slots[slot] = at
-	UNCUT
+	NONE
 }
 arrangement(segments: list<Segment>) as Arrangement := {
 	pieces = segments.filter(s => s.ax != s.bx or s.ay != s.by)
@@ -385,11 +419,8 @@ walked(plane: Arrangement, kept: list<bool>, done: list<bool>, start: int) as li
 	while not done[way] {
 		done[way] = yes
 		nodes.add(source(plane, way))
-		around = plane.ways[plane.target[way]]
-		at = around.index(back(way))
-		step = 1
-		while not kept[around[(at - step) % #around]] { step += 1 }
-		way = around[(at - step) % #around]
+		way = plane.clockwise[back(way)]
+		while not kept[way] { way = plane.clockwise[way] }
 	}
 	nodes
 }
@@ -399,17 +430,17 @@ simple_rings(nodes: list<int>, place_in_path: list<int>) as list<list<int>> := {
 	path: list<int> = []
 	for node in nodes {
 		earlier_place = place_in_path[node]
-		if earlier_place == UNCUT {
+		if earlier_place == NONE {
 			place_in_path[node] = #path
 			path.add(node)
 		} else {
 			ring = path.drop(earlier_place)
 			rings.add(ring)
-			for left in ring.drop(1) { place_in_path[left] = UNCUT }
+			for left in ring.drop(1) { place_in_path[left] = NONE }
 			path = path.take(earlier_place + 1)
 		}
 	}
-	for left in path { place_in_path[left] = UNCUT }
+	for left in path { place_in_path[left] = NONE }
 	rings.add(path)
 	rings
 }
@@ -445,7 +476,7 @@ ring_size(plane: Arrangement, ring: list<int>) as float := {
 patches(plane: Arrangement, inside: (int, int) -> bool) as list<list<list<int>>> := {
 	kept = borders(plane, inside)
 	done = fill(#kept, no)
-	place_in_path = fill(#plane.xs, UNCUT)
+	place_in_path = fill(#plane.xs, NONE)
 	found_patches: list<list<list<int>>> = []
 	lone_holes: list<list<int>> = []
 	for start in 0 .. #kept {
@@ -466,13 +497,13 @@ give_holes(plane: Arrangement, found_patches: list<list<list<int>>>, holes: list
 	for hole in holes {
 		size = ring_size(plane, hole)
 		box = ring_box(plane, hole)
-		owner = UNCUT
+		owner = NONE
 		for patch in found(tree, box) {
-			if sizes[patch] > size and (owner == UNCUT or sizes[patch] < sizes[owner]) and ring_holds(plane, found_patches[patch][0], hole[0]) {
+			if sizes[patch] > size and (owner == NONE or sizes[patch] < sizes[owner]) and ring_holds(plane, found_patches[patch][0], hole[0]) {
 				owner = patch
 			}
 		}
-		if owner == UNCUT { raise "shapes: a hole lies in no area" }
+		if owner == NONE { raise "shapes: a hole lies in no area" }
 		found_patches[owner].add(hole)
 	}
 }

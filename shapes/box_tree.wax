@@ -59,27 +59,29 @@ box_tree(boxes: list<Box>, in_order: bool = no) as BoxTree := {
 	BoxTree(nodes, #boxes)
 }
 meets(node: TreeNode, left: float, bottom: float, right: float, top: float) as bool := node.left <= right and node.right >= left and node.bottom <= top and node.top >= bottom
-# the leaves that touch the box
-leaves_in(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<TreeNode> := {
-	leaves: list<TreeNode> = []
-	if tree.leaves == 0 { return leaves }
-	nodes = tree.nodes
-	waiting = [#nodes - 1]
-	while #waiting > 0 {
-		node = nodes[waiting.pop()]
-		if node.children == 0 { if meets(node, left, bottom, right, top) { leaves.add(node) } }
-		else {
-			for child in node.first .. node.first + node.children {
-				if meets(nodes[child], left, bottom, right, top) {
-					if child < tree.leaves { leaves.add(nodes[child]) } else { waiting.add(child) }
-				}
-			}
+# each leaf that touches the box
+each_leaf(tree: BoxTree, left: float, bottom: float, right: float, top: float, visit: TreeNode -> ø) := {
+	if tree.leaves > 0 {
+		root = tree.nodes.last
+		if meets(root, left, bottom, right, top) {
+			if tree.leaves == 1 { visit(root) } else { each_leaf_below(tree, root, left, bottom, right, top, visit) }
 		}
 	}
-	leaves
+}
+each_leaf_below(tree: BoxTree, branch: TreeNode, left: float, bottom: float, right: float, top: float, visit: TreeNode -> ø) := {
+	for at in branch.first .. branch.first + branch.children {
+		child = tree.nodes[at]
+		if meets(child, left, bottom, right, top) {
+			if at < tree.leaves { visit(child) } else { each_leaf_below(tree, child, left, bottom, right, top, visit) }
+		}
+	}
 }
 # the places of the boxes that touch the box
-found(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<int> := leaves_in(tree, left, bottom, right, top).map(leaf => leaf.first)
+found(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<int> := {
+	places: list<int> = []
+	each_leaf(tree, left, bottom, right, top, leaf => places.add(leaf.first))
+	places
+}
 found(tree: BoxTree, box: Box) as list<int> := found(tree, box.left, box.bottom, box.right, box.top)
 # the places of the boxes, near ones side by side
 neighbourly(tree: BoxTree) as list<int> := tree.nodes.take(tree.leaves).map(leaf => leaf.first)
@@ -89,7 +91,8 @@ each_meeting_pair(tree: BoxTree, visit: (int, int) -> ø) := {
 	for at in tree.leaves .. tree.leaves + (tree.leaves + BRANCHES - 1) ÷ BRANCHES {
 		if at < #nodes {
 			group = nodes[at]
-			partners = leaves_in(tree, group.left, group.bottom, group.right, group.top)
+			partners: list<TreeNode> = []
+			each_leaf(tree, group.left, group.bottom, group.right, group.top, leaf => partners.add(leaf))
 			for child in group.first .. group.first + group.children {
 				leaf = nodes[child]
 				for partner in partners {

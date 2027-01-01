@@ -7,8 +7,9 @@ use fast
 use math
 
 QUARTER := pi / 2
-# edges this many times as long as what the crossing takes of them are cut short at the crossing, which changes nothing else
-ROOMY := 4.0
+/* Edges this many times as long as what the crossing takes of them are cut short at the crossing. What is cut off lies
+   beside both edges, and at 2 no two corners cut off the same place, so everything stays covered. */
+ROOMY := 2.0
 
 # a notch is bridged where its mouth is no wider than this part of an arc's edge
 NARROW := 0.5
