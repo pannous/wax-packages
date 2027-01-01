@@ -11,6 +11,8 @@ QUARTER := pi / 2
    beside both edges, and at 2 no two corners cut off the same place, so everything stays covered. */
 ROOMY := 2.0
 
+# an arc takes as many steps as its turn holds, one more from this part of a step on: just below a half, which many turns hold exactly
+ANOTHER_STEP := 0.499999
 # a notch is bridged where its mouth is no wider than this part of an arc's edge
 NARROW := 0.5
 # so many points of a notch are looked at together; a longer one goes in several rounds
@@ -30,7 +32,7 @@ offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list
 	count = #points
 	if count < 2 { return circle_ring(ring[0], distance, corners) }
 	# the cosine of the widest turn that one edge of an arc takes
-	one_step = cos(1.5 * QUARTER / corners)
+	one_step = cos((1 + ANOTHER_STEP) * QUARTER / corners)
 	lengths = (0 .. count).map(at => edge_length(points[at], points[(at + 1) % count]))
 	curve: list<list<float>> = []
 	for at in 0 .. count {
@@ -47,23 +49,17 @@ offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list
 		cross = in_x * out_y - in_y * out_x
 		dot = in_x * out_x + in_y * out_y
 		turned_back = dot < 0 and abs(cross) < 0.000000000001
-		start = moved(corner, in_x, in_y, distance)
-		end = moved(corner, out_x, out_y, distance)
-		if turned_back or cross * distance >= 0 {
-			curve.add(start)
-			if dot < one_step {
+		outer = turned_back or cross * distance >= 0
+		if not outer and ROOMY * abs(distance * cross) <= (1 + dot) * min(length_in, length_out) {
+			# where the two moved edges, drawn on, cross
+			curve.add(moved(corner, (in_x + out_x) / (1 + dot), (in_y + out_y) / (1 + dot), distance))
+		} else {
+			curve.add(moved(corner, in_x, in_y, distance))
+			if not outer { curve.add(corner) }
+			else if dot < one_step {
 				add_arc(curve, corner, in_x, in_y, if turned_back then pi else atan2(abs(cross), dot), distance, corners)
 			}
-			curve.add(end)
-		} else {
-			taken = abs(distance * cross) / (1 + dot)
-			if ROOMY * taken <= min(length_in, length_out) {
-				curve.add([start[0] - in_x * taken, start[1] - in_y * taken])
-			} else {
-				curve.add(start)
-				curve.add(corner)
-				curve.add(end)
-			}
+			curve.add(moved(corner, out_x, out_y, distance))
 		}
 	}
 	curve
@@ -73,7 +69,7 @@ edge_length(a: list<float>, b: list<float>) as float := sqrt((b[0] - a[0]) * (b[
 moved(corner: list<float>, x: float, y: float, distance: float) as list<float> := [corner[0] + distance * y, corner[1] - distance * x]
 # the points within an arc around a corner, whose first edge comes in along a direction that then turns by the angle
 add_arc(curve: list<list<float>>, corner: list<float>, in_x: float, in_y: float, angle: float, distance: float, corners: int) := {
-	steps = angle / QUARTER * corners + 0.5 as int
+	steps = angle / QUARTER * corners + 1 - ANOTHER_STEP as int
 	turn = if distance > 0 then angle / steps else -angle / steps
 	cosine = cos(turn)
 	sine = sin(turn)
