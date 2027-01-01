@@ -34,12 +34,12 @@ random areas: overlays differ by less than 10^-8 of the area. Times of shapely a
 
 | work | shapely | shapes |  
 |---|---|---|  
-| 669 unions of two areas | 45 ms | 325 ms |  
-| 7648 cells joined to 89 areas | 236 ms | 135 ms |  
-| union of 300 round areas | 9 ms | 208 ms |  
-| 89 ragged areas, each buffered by about its width | 61 ms | 33 ms |  
-| 1338 areas with few, far corners, buffered by 2 | 277 ms | 3700 ms |  
-| Voronoi cells of 10000 points | 22 ms | 280 ms |  
+| 669 unions of two areas | 45 ms | 227 ms |  
+| 7648 cells joined to 89 areas | 207 ms | 117 ms |  
+| union of 300 round areas | 9 ms | 114 ms |  
+| 89 ragged areas, each buffered by about its width | 61 ms | 29 ms |  
+| 1338 areas with few, far corners, buffered by 2 | 226 ms | 1485 ms |  
+| Voronoi cells of 10000 points | 30 ms | 152 ms |  
 
 A notch whose mouth is narrower than half an edge of a buffer's arcs is bridged, which moves the border out by less than  
 1 % of the distance with 3 corners to a quarter circle and 0.03 % with 16.  
