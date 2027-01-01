@@ -29,6 +29,8 @@ offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list
 	points = bridged(distinct(ring), distance, 2 * abs(distance) * sin(QUARTER / corners / 2) * NARROW)
 	count = #points
 	if count < 2 { return circle_ring(ring[0], distance, corners) }
+	# the cosine of the widest turn that one edge of an arc takes
+	one_step = cos(1.5 * QUARTER / corners)
 	lengths = (0 .. count).map(at => edge_length(points[at], points[(at + 1) % count]))
 	curve: list<list<float>> = []
 	for at in 0 .. count {
@@ -45,27 +47,44 @@ offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list
 		cross = in_x * out_y - in_y * out_x
 		dot = in_x * out_x + in_y * out_y
 		turned_back = dot < 0 and abs(cross) < 0.000000000001
-		angle = if turned_back then (if distance > 0 then pi else -pi) else atan2(cross, dot)
-		if angle * distance >= 0 {
-			steps = max(1, abs(angle) / QUARTER * corners + 0.5 as int)
-			for step in 0 to steps { curve.add(moved(corner, in_x, in_y, angle * step / steps, distance)) }
+		start = moved(corner, in_x, in_y, distance)
+		end = moved(corner, out_x, out_y, distance)
+		if turned_back or cross * distance >= 0 {
+			curve.add(start)
+			if dot < one_step {
+				add_arc(curve, corner, in_x, in_y, if turned_back then pi else atan2(abs(cross), dot), distance, corners)
+			}
+			curve.add(end)
 		} else {
-			taken = abs(distance) * tan(abs(angle) / 2)
+			taken = abs(distance * cross) / (1 + dot)
 			if ROOMY * taken <= min(length_in, length_out) {
-				curve.add([corner[0] + distance * in_y - in_x * taken, corner[1] - distance * in_x - in_y * taken])
+				curve.add([start[0] - in_x * taken, start[1] - in_y * taken])
 			} else {
-				curve.add(moved(corner, in_x, in_y, 0.0, distance))
+				curve.add(start)
 				curve.add(corner)
-				curve.add(moved(corner, in_x, in_y, angle, distance))
+				curve.add(end)
 			}
 		}
 	}
 	curve
 }
 edge_length(a: list<float>, b: list<float>) as float := sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]))
-# the point at the distance to the right of a corner, seen along a direction turned by the angle
-moved(corner: list<float>, x: float, y: float, angle: float, distance: float) as list<float> := {
-	[corner[0] + distance * (y * cos(angle) + x * sin(angle)), corner[1] - distance * (x * cos(angle) - y * sin(angle))]
+# the point at the distance to the right of a corner, seen along a direction
+moved(corner: list<float>, x: float, y: float, distance: float) as list<float> := [corner[0] + distance * y, corner[1] - distance * x]
+# the points within an arc around a corner, whose first edge comes in along a direction that then turns by the angle
+add_arc(curve: list<list<float>>, corner: list<float>, in_x: float, in_y: float, angle: float, distance: float, corners: int) := {
+	steps = angle / QUARTER * corners + 0.5 as int
+	turn = if distance > 0 then angle / steps else -angle / steps
+	cosine = cos(turn)
+	sine = sin(turn)
+	x = in_x
+	y = in_y
+	for step in 1 .. steps {
+		along = x * cosine - y * sine
+		y = x * sine + y * cosine
+		x = along
+		curve.add(moved(corner, x, y, distance))
+	}
 }
 
 /* the ring without its narrow notches on the side it moves to, which the buffer covers from both ends of their mouth:
