@@ -245,7 +245,7 @@ cover_left_of(plane: Arrangement, tree: BoxTree, far_left: float, node: int) as 
 		from = plane.target[way + 1]
 		to = plane.target[way]
 		rises = plane.ys[to] > y
-		if rises != plane.ys[from] > y {
+		if rises != (plane.ys[from] > y) {
 			side = side_of(plane, from, to, node)
 			# the ray, seen from the node, enters an edge's other side: a falling edge has the node on its left
 			if rises and side < 0 {
@@ -308,6 +308,7 @@ cover_all(plane: Arrangement) as bool := {
 	groups: list<int> = []
 	for node in 0 .. #plane.xs { if not met[node] { groups.add(leftmost(plane, group_of(plane, node, met))) } }
 	tree = if #groups > 1 then box_tree((0 .. #plane.target ÷ 2).map(edge => edge_box(plane, edge)), in_order: yes) else BoxTree()
+	if groups is empty { return yes }
 	far_left = plane.xs.min
 	for node in groups {
 		outside = cover_left_of(plane, tree, far_left, node)
@@ -346,22 +347,17 @@ border_segments(plane: Arrangement, inside: (int, int) -> bool) as list<Segment>
 	})
 }
 # the nodes around one piece of the inside, which stays on the left: at each node the next way clockwise
-walked(plane: Arrangement, kept: list<bool>, start: int) as list<int> := {
+walked(plane: Arrangement, kept: list<bool>, done: list<bool>, start: int) as list<int> := {
 	nodes: list<int> = []
 	way = start
-	while kept[way] {
-		kept[way] = no
+	while not done[way] {
+		done[way] = yes
 		nodes.add(source(plane, way))
 		around = plane.ways[plane.target[way]]
 		at = around.index(back(way))
-		way = start
-		for step in 1 upto #around {
-			next = around[(at - step) % #around]
-			if kept[next] {
-				way = next
-				break
-			}
-		}
+		step = 1
+		while not kept[around[(at - step) % #around]] { step += 1 }
+		way = around[(at - step) % #around]
 	}
 	nodes
 }
@@ -401,7 +397,7 @@ ring_holds(plane: Arrangement, ring: list<int>, node: int) as bool := {
 	before = ring.last
 	for node_after in ring {
 		rises = plane.ys[node_after] > y
-		if rises != plane.ys[before] > y and side_of(plane, before, node_after, node) > 0 == rises { holds = not holds }
+		if rises != (plane.ys[before] > y) and (side_of(plane, before, node_after, node) > 0) == rises { holds = not holds }
 		before = node_after
 	}
 	holds
@@ -416,12 +412,13 @@ ring_size(plane: Arrangement, ring: list<int>) as float := {
    nodes that meets none twice */
 patches(plane: Arrangement, inside: (int, int) -> bool) as list<list<list<int>>> := {
 	kept = borders(plane, inside)
+	done = fill(#kept, no)
 	place_in_path = fill(#plane.xs, UNCUT)
 	found_patches: list<list<list<int>>> = []
 	lone_holes: list<list<int>> = []
 	for start in 0 .. #kept {
-		if kept[start] {
-			rings = simple_rings(walked(plane, kept, start), place_in_path)
+		if kept[start] and not done[start] {
+			rings = simple_rings(walked(plane, kept, done, start), place_in_path)
 			outer = rings.filter(ring => counter_clockwise(plane, ring))
 			holes = rings.filter(ring => not counter_clockwise(plane, ring))
 			if outer is empty { lone_holes.extend(holes) } else { found_patches.add(outer + holes) }

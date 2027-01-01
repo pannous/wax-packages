@@ -117,38 +117,44 @@ hull(points: list<list<float>>) as Shape := {
 
 # --- overlays ------------------------------------------------------------------------------------------------------
 
-# coordinates on the grid stay whole numbers below 2^46, with room for exact sums and half steps
+/* The grid an overlay works on: `steps` to a unit, counted from the middle of the data. Counted so, coordinates stay
+   whole numbers below 2^46, with room for exact sums and half steps; counted from 0 they stay below 2^52, where every
+   whole number is a float. */
 REACH := 70368744177664.0
-# the grid as steps per unit: a power of ten for the finest one that fits, so a point with few digits keeps them
-steps_per_unit(points: list<list<float>>, grid: float) as float := {
-	reach: float = 0.0
-	for point in points { reach = max(reach, max(abs(point[0]), abs(point[1]))) }
-	if grid > 0 {
-		steps = if grid < 1 then round(1 / grid) else 1 / grid
-		if reach * steps > REACH { raise "shapes: a grid of ${grid} is too fine for coordinates up to ${reach}" }
-		return steps
-	}
-	if reach == 0 { return 1.0 }
-	digits = floor(log(REACH / reach, 10)) as int
-	if digits >= 0 then float(10 ^ digits) else 1 / float(10 ^ -digits)
+FAR_REACH := 4503599627370496.0
+class Grid { steps: float, x: float, y: float }
+on(grid: Grid, point: list<float>) as list<float> := [round(point[0] * grid.steps) - grid.x, round(point[1] * grid.steps) - grid.y]
+off(grid: Grid, x: float, y: float) as list<float> := [(x + grid.x) / grid.steps, (y + grid.y) / grid.steps]
+/* the grid of this width for the points, or for 0 the finest: a power of ten to a unit, so a point with few digits
+   keeps them */
+grid_for(points: list<list<float>>, width: float) as Grid := {
+	if points is empty { return Grid(1.0, 0.0, 0.0) }
+	box = box_around(points)
+	half = max(box.right - box.left, box.top - box.bottom) / 2
+	farthest = max(max(abs(box.left), abs(box.right)), max(abs(box.bottom), abs(box.top)))
+	finest = min(if half > 0 then REACH / half else FAR_REACH, if farthest > 0 then FAR_REACH / farthest else FAR_REACH)
+	steps = if width == 0 then power_of_ten(floor(log(finest, 10)) as int) else if width < 1 then round(1 / width) else 1 / width
+	if steps > finest { raise "shapes: a grid of ${width} is too fine for coordinates up to ${farthest}" }
+	Grid(steps, round((box.left + box.right) / 2 * steps), round((box.bottom + box.top) / 2 * steps))
 }
+power_of_ten(digits: int) as float := if digits >= 0 then float(10 ^ digits) else 1 / float(10 ^ -digits)
 # the ring's segments on the grid, its inside on their left unless it is a hole's
-ring_segments(ring: list<list<float>>, steps: float, hole: bool, first: int, second: int) as list<Segment> := {
-	xs = ring.map(point => round(point[0] * steps))
-	ys = ring.map(point => round(point[1] * steps))
-	sign = if moments(ring).double_area < 0 != hole then -1 else 1
-	(0 .. #ring).map(at => {
-		next = if at + 1 == #ring then 0 else at + 1
-		Segment(xs[at], ys[at], xs[next], ys[next], sign * first, sign * second)
+ring_segments(ring: list<list<float>>, grid: Grid, hole: bool, first: int, second: int) as list<Segment> := {
+	points = ring.map(point => on(grid, point))
+	sign = if (moments(ring).double_area < 0) != hole then -1 else 1
+	(0 .. #points).map(at => {
+		a = points[at]
+		b = points[(at + 1) % #points]
+		Segment(a[0], a[1], b[0], b[1], sign * first, sign * second)
 	})
 }
-segments(polygons: list<Polygon>, steps: float, first: int, second: int) as list<Segment> := polygons.flat_map(polygon => {
-	ring_segments(polygon.border, steps, no, first, second) + polygon.holes.flat_map(hole => ring_segments(hole, steps, yes, first, second))
+segments(polygons: list<Polygon>, grid: Grid, first: int, second: int) as list<Segment> := polygons.flat_map(polygon => {
+	ring_segments(polygon.border, grid, no, first, second) + polygon.holes.flat_map(hole => ring_segments(hole, grid, yes, first, second))
 })
 # what the arrangement holds inside, back from the grid
-area_within(plane: Arrangement, steps: float, inside: (int, int) -> bool) as Area := {
+area_within(plane: Arrangement, grid: Grid, inside: (int, int) -> bool) as Area := {
 	Area(patches(plane, inside).map(patch => {
-		rings = patch.map(ring => ring.map(node => [plane.xs[node] / steps, plane.ys[node] / steps]))
+		rings = patch.map(ring => ring.map(node => off(grid, plane.xs[node], plane.ys[node])))
 		Polygon(rings[0], rings.drop(1))
 	}))
 }
@@ -157,9 +163,9 @@ checked(plane: Arrangement) as Arrangement := {
 	if plane.first.any(cover => cover < 0) or plane.second.any(cover => cover < 0) { raise "shapes: an area crosses itself; `repaired(area)` makes it a valid one" }
 	plane
 }
-overlay(a: list<Polygon>, b: list<Polygon>, grid: float, inside: (int, int) -> bool) as Area := {
-	steps = steps_per_unit(points_of(Area(a + b)), grid)
-	area_within(checked(arrangement(segments(a, steps, 1, 0) + segments(b, steps, 0, 1))), steps, inside)
+overlay(a: list<Polygon>, b: list<Polygon>, width: float, inside: (int, int) -> bool) as Area := {
+	grid = grid_for(points_of(Area(a + b)), width)
+	area_within(checked(arrangement(segments(a, grid, 1, 0) + segments(b, grid, 0, 1))), grid, inside)
 }
 polygons_near(a: Area, box: Box) as list<Polygon> := a.polygons.filter(polygon => touching(box_around(polygon.border), box))
 
@@ -173,21 +179,21 @@ difference(a: Area, b: Area, grid: float = 0) as Area := {
 	if empty(a) { return a }
 	overlay(a.polygons, polygons_near(b, bounds(a)), grid, (first, second) => first > 0 and second <= 0)
 }
-symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.polygons, b.polygons, grid, (first, second) => first > 0 != second > 0)
+symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.polygons, b.polygons, grid, (first, second) => (first > 0) != (second > 0))
 union(a: Area, b: Area, grid: float = 0) as Area := union([a, b], grid)
 union(areas: list<Area>, grid: float = 0) as Area := {
-	steps = steps_per_unit(areas.flat_map(a => points_of(a)), grid)
-	dissolved(areas.filter(a => not empty(a)).map(a => segments(a.polygons, steps, 1, 0)), steps)
+	fitting = grid_for(areas.flat_map(a => points_of(a)), grid)
+	dissolved(areas.filter(a => not empty(a)).map(a => segments(a.polygons, fitting, 1, 0)), fitting)
 }
 
 # so many neighbours are joined at once, then so many of the joined: borders deep inside go early
 JOINED_AT_ONCE := 16
 covered(first: int, second: int) as bool := first > 0
 # one area from the borders of many, given as segments on the grid
-dissolved(borders: list<list<Segment>>, steps: float) as Area := {
+dissolved(borders: list<list<Segment>>, grid: Grid) as Area := {
 	if borders is empty { Area() }
-	else if #borders > JOINED_AT_ONCE { dissolved(joined(borders), steps) }
-	else { area_within(checked(arrangement(borders.flatten)), steps, covered) }
+	else if #borders > JOINED_AT_ONCE { dissolved(joined(borders), grid) }
+	else { area_within(checked(arrangement(borders.flatten)), grid, covered) }
 }
 joined(borders: list<list<Segment>>) as list<list<Segment>> := {
 	order = neighbourly(box_tree(borders.map(segments => box_of(segments))))
@@ -198,6 +204,6 @@ box_of(segments: list<Segment>) as Box := segments.fold(Box(segments[0].ax, segm
 /* a valid area from one that crosses or overlaps itself: inside is what its rings surround an odd number of times, so
    a figure of eight becomes two polygons and a part covered twice a hole */
 repaired(a: Area, grid: float = 0) as Area := {
-	steps = steps_per_unit(points_of(a), grid)
-	area_within(arrangement(segments(a.polygons, steps, 1, 0)), steps, (first, second) => first % 2 == 1)
+	fitting = grid_for(points_of(a), grid)
+	area_within(arrangement(segments(a.polygons, fitting, 1, 0)), fitting, (first, second) => first % 2 == 1)
 }
