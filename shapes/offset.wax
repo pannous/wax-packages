@@ -1,0 +1,63 @@
+/* The border of a buffer, before overlaps are dissolved. Each edge moves sideways by the distance. Where the moved
+   edges part, an arc around the corner joins them; where they cross, the way goes through the corner itself. That way
+   runs once around each moved-over strip and arc beside once around the area, so the strips add to the area's cover
+   of 1 (outwards) or take from it (inwards): what stays covered at least once is exactly the buffer, whatever
+   overlaps (compare X. Chen and S. McMains, "Polygon offsetting by computing winding numbers", 2005). */
+use fast
+use math
+
+QUARTER := pi / 2
+# edges this many times as long as what the crossing takes of them are cut short at the crossing, which changes nothing else
+ROOMY := 4.0
+
+# without points that repeat the one before
+distinct(ring: list<list<float>>) as list<list<float>> := (0 .. #ring).filter(at => ring[at] != ring[(at - 1) % #ring]).map(at => ring[at])
+# the circle around a point, clockwise from the right as shapely's, with so many edges to a quarter
+circle_ring(center: list<float>, radius: float, corners: int) as list<list<float>> := (0 .. 4 * corners).map(at => {
+	angle = at * QUARTER / corners
+	[center[0] + radius * cos(angle), center[1] + radius * sin(angle)]
+})
+/* the ring moved to its right by the distance, to its left by a negative one, with so many edges to a quarter circle.
+   A line is the ring there and back. */
+offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list<float>> := {
+	points = distinct(ring)
+	count = #points
+	if count < 2 { return circle_ring(ring[0], distance, corners) }
+	lengths = (0 .. count).map(at => edge_length(points[at], points[(at + 1) % count]))
+	curve: list<list<float>> = []
+	for at in 0 .. count {
+		before = points[(at - 1) % count]
+		corner = points[at]
+		after = points[(at + 1) % count]
+		length_in = lengths[(at - 1) % count]
+		length_out = lengths[at]
+		# the edges' directions, and the way to their right
+		in_x = (corner[0] - before[0]) / length_in
+		in_y = (corner[1] - before[1]) / length_in
+		out_x = (after[0] - corner[0]) / length_out
+		out_y = (after[1] - corner[1]) / length_out
+		cross = in_x * out_y - in_y * out_x
+		dot = in_x * out_x + in_y * out_y
+		turned_back = dot < 0 and abs(cross) < 0.000000000001
+		angle = if turned_back then (if distance > 0 then pi else -pi) else atan2(cross, dot)
+		if angle * distance >= 0 {
+			steps = max(1, (abs(angle) / QUARTER * corners + 0.5) as int)
+			for step in 0 to steps { curve.add(moved(corner, in_x, in_y, angle * step / steps, distance)) }
+		} else {
+			taken = abs(distance) * tan(abs(angle) / 2)
+			if ROOMY * taken <= min(length_in, length_out) {
+				curve.add([corner[0] + distance * in_y - in_x * taken, corner[1] - distance * in_x - in_y * taken])
+			} else {
+				curve.add(moved(corner, in_x, in_y, 0.0, distance))
+				curve.add(corner)
+				curve.add(moved(corner, in_x, in_y, angle, distance))
+			}
+		}
+	}
+	curve
+}
+edge_length(a: list<float>, b: list<float>) as float := sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]))
+# the point at the distance to the right of a corner, seen along a direction turned by the angle
+moved(corner: list<float>, x: float, y: float, angle: float, distance: float) as list<float> := {
+	[corner[0] + distance * (y * cos(angle) + x * sin(angle)), corner[1] - distance * (x * cos(angle) - y * sin(angle))]
+}

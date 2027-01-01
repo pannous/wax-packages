@@ -7,6 +7,7 @@ use fast
 use geometry
 use "arrangement.wax"
 use "box_tree.wax"
+use "offset.wax"
 
 class Shape {}
 class Points extends Shape { points: list<list<float>> }
@@ -138,19 +139,19 @@ grid_for(points: list<list<float>>, width: float) as Grid := {
 	Grid(steps, round((box.left + box.right) / 2 * steps), round((box.bottom + box.top) / 2 * steps))
 }
 power_of_ten(digits: int) as float := if digits >= 0 then float(10 ^ digits) else 1 / float(10 ^ -digits)
-# the ring's segments on the grid, its inside on their left unless it is a hole's
-ring_segments(ring: list<list<float>>, grid: Grid, hole: bool, first: int, second: int) as list<Segment> := {
+# a ring's segments on the grid, each adding to the cover on its left
+ring_segments(ring: list<list<float>>, grid: Grid, first: int, second: int) as list<Segment> := {
 	points = ring.map(point => on(grid, point))
-	sign = if (moments(ring).double_area < 0) != hole then -1 else 1
 	(0 .. #points).map(at => {
 		a = points[at]
 		b = points[(at + 1) % #points]
-		Segment(a[0], a[1], b[0], b[1], sign * first, sign * second)
+		Segment(a[0], a[1], b[0], b[1], first, second)
 	})
 }
-segments(polygons: list<Polygon>, grid: Grid, first: int, second: int) as list<Segment> := polygons.flat_map(polygon => {
-	ring_segments(polygon.border, grid, no, first, second) + polygon.holes.flat_map(hole => ring_segments(hole, grid, yes, first, second))
-})
+segments(polygons: list<Polygon>, grid: Grid, first: int, second: int) as list<Segment> := polygons.flat_map(polygon => oriented_rings(polygon).flat_map(ring => ring_segments(ring, grid, first, second)))
+# the polygon's rings with its inside on their left
+oriented_rings(polygon: Polygon) as list<list<list<float>>> := [turned(polygon.border, no)] + polygon.holes.map(hole => turned(hole, yes))
+turned(ring: list<list<float>>, clockwise: bool) as list<list<float>> := if (moments(ring).double_area < 0) != clockwise then ring.reverse else ring
 # what the arrangement holds inside, back from the grid
 area_within(plane: Arrangement, grid: Grid, inside: (int, int) -> bool) as Area := {
 	Area(patches(plane, inside).map(patch => {
@@ -183,21 +184,22 @@ symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.pol
 union(a: Area, b: Area, grid: float = 0) as Area := union([a, b], grid)
 union(areas: list<Area>, grid: float = 0) as Area := {
 	fitting = grid_for(areas.flat_map(a => points_of(a)), grid)
-	dissolved(areas.filter(a => not empty(a)).map(a => segments(a.polygons, fitting, 1, 0)), fitting)
+	borders = areas.filter(a => not empty(a)).map(a => segments(a.polygons, fitting, 1, 0))
+	dissolved(borders, fitting, checked)
 }
 
 # so many neighbours are joined at once, then so many of the joined: borders deep inside go early
 JOINED_AT_ONCE := 16
 covered(first: int, second: int) as bool := first > 0
-# one area from the borders of many, given as segments on the grid
-dissolved(borders: list<list<Segment>>, grid: Grid) as Area := {
+# one area from the borders of many, given as segments on the grid; `check` sees each arrangement
+dissolved(borders: list<list<Segment>>, grid: Grid, check: (Arrangement) -> Arrangement) as Area := {
 	if borders is empty { Area() }
-	else if #borders > JOINED_AT_ONCE { dissolved(joined(borders), grid) }
-	else { area_within(checked(arrangement(borders.flatten)), grid, covered) }
+	else if #borders > JOINED_AT_ONCE { dissolved(joined(borders, check), grid, check) }
+	else { area_within(check(arrangement(borders.flatten)), grid, covered) }
 }
-joined(borders: list<list<Segment>>) as list<list<Segment>> := {
+joined(borders: list<list<Segment>>, check: (Arrangement) -> Arrangement) as list<list<Segment>> := {
 	order = neighbourly(box_tree(borders.map(segments => box_of(segments))))
-	order.chunk(JOINED_AT_ONCE).map(group => border_segments(checked(arrangement(group.flat_map(at => borders[at]))), covered))
+	order.chunk(JOINED_AT_ONCE).map(group => border_segments(check(arrangement(group.flat_map(at => borders[at]))), covered))
 }
 box_of(segments: list<Segment>) as Box := segments.fold(Box(segments[0].ax, segments[0].ay, segments[0].ax, segments[0].ay), (box, s) => Box(min(box.left, s.ax), min(box.bottom, s.ay), max(box.right, s.ax), max(box.top, s.ay)))
 
@@ -206,4 +208,30 @@ box_of(segments: list<Segment>) as Box := segments.fold(Box(segments[0].ax, segm
 repaired(a: Area, grid: float = 0) as Area := {
 	fitting = grid_for(points_of(a), grid)
 	area_within(arrangement(segments(a.polygons, fitting, 1, 0)), fitting, (first, second) => first % 2 == 1)
+}
+
+# --- buffers -------------------------------------------------------------------------------------------------------
+
+/* everything within the distance of a shape, its round corners drawn with so many edges to a quarter circle; with a
+   negative distance what lies farther than that inside an area's border */
+buffer(shape: Shape, distance: float, corners: int = 16) as Area := {
+	if corners < 1 { raise "shapes: a buffer needs at least 1 edge to a quarter circle, not ${corners}" }
+	if distance > 0 then grown(grown_parts(shape).map(rings => rings.map(ring => offset_ring(ring, distance, corners)))) else Area()
+}
+buffer(a: Area, distance: float, corners: int = 16) as Area := {
+	if distance == 0 { return a }
+	if distance > 0 { return grown(a.polygons.map(polygon => oriented_rings(polygon).map(ring => offset_ring(ring, distance, corners)))) }
+	# each polygon by itself: what one takes off at its border is not its neighbour's
+	Area(a.polygons.flat_map(polygon => grown([oriented_rings(polygon).map(ring => offset_ring(ring, distance, corners))]).polygons))
+}
+# the connected parts of a shape, each as its rings: a point as a ring of one, a line as the ring there and back
+grown_parts(shape: Shape) as list<list<list<list<float>>>> := []
+grown_parts(shape: Points) as list<list<list<list<float>>>> := shape.points.map(point => [[point]])
+grown_parts(shape: Lines) as list<list<list<list<float>>>> := shape.lines.map(line => [line + line.drop(1).reverse.drop(1)])
+grown_parts(a: Area) as list<list<list<list<float>>>> := a.polygons.map(polygon => oriented_rings(polygon))
+grown_parts(s: Shapes) as list<list<list<list<float>>>> := s.shapes.flat_map(part => grown_parts(part))
+# what the curves of each part cover at least once
+grown(parts: list<list<list<list<float>>>>) as Area := {
+	grid = grid_for(parts.flatten.flatten, 0)
+	dissolved(parts.map(rings => rings.flat_map(ring => ring_segments(ring, grid, 1, 0))), grid, plane => plane)
 }
