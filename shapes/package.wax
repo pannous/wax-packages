@@ -1,4 +1,4 @@
-# the folder is the package: shapes.wax is its module, the tag shapes@1.0.4 this release
+# the folder is the package: shapes.wax is its module, the tag shapes@1.0.5 this release
 description: "areas with holes: union, intersection, difference, buffers, Voronoi cells, simpler borders, GeoJSON"
-version: 1.0.4
+version: 1.0.5
 license: MIT

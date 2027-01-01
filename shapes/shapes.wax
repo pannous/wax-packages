@@ -85,7 +85,7 @@ centroid(shape: Lines) as list<float> := {
    nearest to the centroid, or the nearest end if there is none; of points the one nearest to the centroid. Of a
    collection its areas count, else its lines, else its points. */
 point_inside(a: Area) as list<float> := {
-	stretches = a.polygons.map(polygon => widest_stretch(polygon))
+	stretches = a.polygons.map(polygon => widest_part(polygon))
 	if stretches is empty { raise "shapes: an empty shape has no point inside" }
 	best = stretches[0]
 	for stretch in stretches { if stretch.right - stretch.left > best.right - best.left { best = stretch } }
@@ -110,8 +110,8 @@ nearest_to(points: list<list<float>>, shape: Shape) as list<float> := {
 	ways = points.map(point => geo_distance(point, center))
 	points[ways.index_of(ways.min)]
 }
-class Stretch { left: float, right: float, height: float }
-widest_stretch(polygon: Polygon) as Stretch := {
+class WidestPart { left: float, right: float, height: float }
+widest_part(polygon: Polygon) as WidestPart := {
 	corners = rings(polygon).flatten
 	low = corners.map(p => p[1]).min
 	high = corners.map(p => p[1]).max
@@ -120,9 +120,9 @@ widest_stretch(polygon: Polygon) as Stretch := {
 	crossed = rings(polygon).flat_map(ring => edges(ring)).filter(edge => edge[0][1] > height != edge[1][1] > height)
 	across = crossed.map(edge => edge[0][0] + (height - edge[0][1]) * (edge[1][0] - edge[0][0]) / (edge[1][1] - edge[0][1])).sorted
 	# a flat polygon has no inside: one of its corners stands for it
-	best = Stretch(corners[0][0], corners[0][0], corners[0][1])
+	best = WidestPart(corners[0][0], corners[0][0], corners[0][1])
 	for at in 0 .. #across ÷ 2 {
-		if across[2 * at + 1] - across[2 * at] > best.right - best.left { best = Stretch(across[2 * at], across[2 * at + 1], height) }
+		if across[2 * at + 1] - across[2 * at] > best.right - best.left { best = WidestPart(across[2 * at], across[2 * at + 1], height) }
 	}
 	best
 }
