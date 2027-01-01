@@ -15,7 +15,8 @@ print geojson(lawn).json
 
 - Shapes: `polygon(border, holes)` and `area_of(box)` make an `Area`; `Points`, `Lines` and `Shapes` (a collection) are  
   the others. `parts` and `rings` take an area apart.  
-- Measures: `area`, `length`, `centroid`, `bounds`, `hull(points)`, `distance(area, point)`, `contains(area, point)`.  
+- Measures: `area`, `length`, `centroid`, `bounds`, `hull(points)`, `distance(area, point)`, `contains(area, point)`,  
+  and `point_inside(shape)`, a point surely inside, as shapely's `representative_point`.  
 - Overlays: `union(areas)` of any number, `union(a, b)`, `intersection`, `difference`, `symmetric_difference`. With  
   `grid: 0.01` every point of the result lies on a multiple of it. Borders that areas share vanish without a sliver.  
 - `buffer(shape, distance, corners: 16)`: everything within the distance, with so many edges to a quarter circle; a  
@@ -43,7 +44,7 @@ built with `wax build` (run without building, `wax program.wax` takes two to fiv
 | the same, buffered by 0.05 | 49 ms | 208 ms |  
 | the same, simplified | 19 ms | 19 ms |  
 | which of 50 areas are near each of 20000 points | 41 ms | 46 ms |  
-| Voronoi cells of 10000 points | 17 ms | 60 ms |  
+| Voronoi cells of 10000 points | 17 ms | 37 ms |  
 
 A notch whose mouth is narrower than half an edge of a buffer's arcs is bridged, which moves the border out by less than  
 1 % of the distance with 3 corners to a quarter circle and 0.03 % with 16.  
