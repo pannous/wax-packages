@@ -267,8 +267,15 @@ checked(plane: Arrangement) as Arrangement := {
 	plane
 }
 overlay(a: list<Polygon>, b: list<Polygon>, width: float, inside: (int, int) -> bool) as Area := {
-	grid = grid_for(points_of(Area(a + b)), width)
-	area_within(checked(arrangement(segments(a, grid, 1, 0) + segments(b, grid, 0, 1))), grid, inside)
+	grid = grid_for(points_of(Area(a + b)), 0)
+	snapped(area_within(checked(arrangement(segments(a, grid, 1, 0) + segments(b, grid, 0, 1))), grid, inside), width)
+}
+/* the area with its points on a grid of this width, or as it is for 0; what the rounding folds over or closes is
+   mended, so it stays valid */
+snapped(a: Area, width: float) as Area := {
+	if width == 0 or empty(a) { return a }
+	grid = grid_for(points_of(a), width)
+	area_within(arrangement(segments(a.polygons, grid, 1, 0)), grid, covered)
 }
 polygons_near(a: Area, box: Box) as list<Polygon> := a.polygons.filter(polygon => touching(box_around(polygon.border), box))
 
@@ -285,9 +292,9 @@ difference(a: Area, b: Area, grid: float = 0) as Area := {
 symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.polygons, b.polygons, grid, (first, second) => (first > 0) != (second > 0))
 union(a: Area, b: Area, grid: float = 0) as Area := union([a, b], grid)
 union(areas: list<Area>, grid: float = 0) as Area := {
-	fitting = grid_for(areas.flat_map(a => points_of(a)), grid)
-	borders = areas.filter(a => not empty(a)).map(a => segments(a.polygons, fitting, 1, 0))
-	dissolved(borders, fitting, checked)
+	finest = grid_for(areas.flat_map(a => points_of(a)), 0)
+	borders = areas.filter(a => not empty(a)).map(a => segments(a.polygons, finest, 1, 0))
+	snapped(dissolved(borders, finest, checked), grid)
 }
 
 # so many neighbours are joined at once, then so many of the joined: borders deep inside go early
@@ -308,8 +315,8 @@ box_of(segments: list<Segment>) as Box := segments.fold(Box(segments[0].ax, segm
 /* a valid area from one that crosses or overlaps itself: inside is what its rings surround an odd number of times, so
    a figure of eight becomes two polygons and a part covered twice a hole */
 repaired(a: Area, grid: float = 0) as Area := {
-	fitting = grid_for(points_of(a), grid)
-	area_within(arrangement(segments(a.polygons, fitting, 1, 0)), fitting, (first, second) => first % 2 == 1)
+	finest = grid_for(points_of(a), 0)
+	snapped(area_within(arrangement(segments(a.polygons, finest, 1, 0)), finest, (first, second) => first % 2 == 1), grid)
 }
 
 # --- buffers -------------------------------------------------------------------------------------------------------
