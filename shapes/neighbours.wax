@@ -1,0 +1,144 @@
+/* Which points are neighbours: the edges of the Delaunay triangulation, in which no circle around a triangle holds a
+   point. The points are added from left to right, so each lies outside of all before it and is joined to the edges of
+   their hull that it sees; then edges are flipped until no circle holds a point (C. L. Lawson, 1977).
+   Half an edge is a place in `from`: three in a row are a triangle's, counter-clockwise, each running from its point to
+   that of the next one. */
+use fast
+use "turning.wax"
+
+# the points lie on whole numbers up to 2^51, where differences are exact
+FARTHEST := 2251799813685248.0
+# a circle holds a point where the sum that tells so is above its own rounding, as a part of the sum of the sizes
+CIRCLE_ROUNDING := 0.0000000000000012
+OUTSIDE := -1
+
+class Mesh {
+	xs: list<float>, ys: list<float>,
+	from: list<int>, other_half: list<int>,   # the same edge in the triangle beside it, or OUTSIDE
+	after: list<int>, before: list<int>, hull_half: list<int>   # around the hull: the next point, the last one, the half edge to the next
+}
+
+# calls `visit` with the places of every two neighbours, both ways around; no two points may be at the same place
+each_neighbours(points: list<list<float>>, visit: (int, int) -> ø) := {
+	if #points < 2 { return ø }
+	xs = scaled(points.map(p => p[0]), points.map(p => p[1]))
+	ys = scaled(points.map(p => p[1]), points.map(p => p[0]))
+	order = (0 .. #points).sorted(before: (a, b) => xs[a] < xs[b] or xs[a] == xs[b] and ys[a] < ys[b])
+	mesh = Mesh(xs, ys, [], [], fill(#points, 0), fill(#points, 0), fill(#points, OUTSIDE))
+	in_line = 2
+	while in_line < #order and turn(mesh, order[0], order[1], order[in_line]) == 0 { in_line += 1 }
+	if in_line == #order {
+		for at in 1 .. #order {
+			visit(order[at - 1], order[at])
+			visit(order[at], order[at - 1])
+		}
+		return ø
+	}
+	start_hull(mesh, order.take(in_line), order[in_line])
+	for at in in_line + 1 .. #order { add_outside(mesh, order[at - 1], order[at]) }
+	for half in 0 .. #mesh.from {
+		a = mesh.from[half]
+		b = mesh.from[following(half)]
+		visit(a, b)
+		if mesh.other_half[half] == OUTSIDE { visit(b, a) }
+	}
+}
+# the first numbers of the points on whole numbers from the middle, both ways by the same scale
+scaled(ours: list<float>, others: list<float>) as list<float> := {
+	low = ours.min
+	high = ours.max
+	middle = low + (high - low) / 2
+	scale = FARTHEST / max(high - low, others.max - others.min)
+	ours.map(x => round((x - middle) * scale))
+}
+turn(mesh: Mesh, a: int, b: int, c: int) as float := turning(mesh.xs[a], mesh.ys[a], mesh.xs[b], mesh.ys[b], mesh.xs[c], mesh.ys[c])
+following(half: int) as int := if half % 3 == 2 then half - 2 else half + 1
+preceding(half: int) as int := if half % 3 == 0 then half + 2 else half - 1
+
+# a fan of triangles from the first point off the line to the points in line before it
+start_hull(mesh: Mesh, line: list<int>, tip: int) := {
+	around = if turn(mesh, line[0], line[1], tip) > 0 then line else line.reverse
+	open = OUTSIDE
+	for at in 1 .. #around {
+		half = #mesh.from
+		mesh.from.extend([around[at - 1], around[at], tip])
+		mesh.other_half.extend([OUTSIDE, OUTSIDE, OUTSIDE])
+		join_halves(mesh, half, OUTSIDE)
+		join_halves(mesh, half + 1, OUTSIDE)
+		join_halves(mesh, half + 2, open)
+		open = half + 1
+		follow(mesh, around[at - 1], around[at])
+	}
+	follow(mesh, around.last, tip)
+	follow(mesh, tip, around[0])
+}
+follow(mesh: Mesh, a: int, b: int) := {
+	mesh.after[a] = b
+	mesh.before[b] = a
+}
+join_halves(mesh: Mesh, half: int, other: int) := {
+	mesh.other_half[half] = other
+	if other == OUTSIDE { mesh.hull_half[mesh.from[half]] = half } else { mesh.other_half[other] = half }
+}
+# joins the point to every edge of the hull it sees; the last point added is the rightmost, so they lie around it
+add_outside(mesh: Mesh, last: int, point: int) := {
+	start = last
+	while turn(mesh, mesh.before[start], start, point) < 0 { start = mesh.before[start] }
+	waiting: list<int> = []
+	open = OUTSIDE
+	corner = start
+	while turn(mesh, corner, mesh.after[corner], point) < 0 {
+		next = mesh.after[corner]
+		half = #mesh.from
+		mesh.from.extend([next, corner, point])
+		mesh.other_half.extend([OUTSIDE, OUTSIDE, OUTSIDE])
+		join_halves(mesh, half, mesh.hull_half[corner])
+		join_halves(mesh, half + 1, open)
+		join_halves(mesh, half + 2, OUTSIDE)
+		open = half + 2
+		waiting.add(half)
+		corner = next
+	}
+	follow(mesh, start, point)
+	follow(mesh, point, corner)
+	flip_all(mesh, waiting)
+}
+# flips each waiting edge whose triangle's circle holds the point beyond it, then looks at the two edges behind it
+flip_all(mesh: Mesh, waiting: list<int>) := {
+	while #waiting > 0 {
+		half = waiting.pop()
+		other = mesh.other_half[half]
+		if other != OUTSIDE {
+			tip = mesh.from[preceding(half)]
+			beyond = mesh.from[preceding(other)]
+			if circle_holds(mesh, mesh.from[half], mesh.from[other], tip, beyond) {
+				mesh.from[half] = beyond
+				mesh.from[other] = tip
+				ours = mesh.other_half[preceding(half)]
+				theirs = mesh.other_half[preceding(other)]
+				join_halves(mesh, half, theirs)
+				join_halves(mesh, other, ours)
+				join_halves(mesh, preceding(half), preceding(other))
+				waiting.add(half)
+				waiting.add(following(other))
+			}
+		}
+	}
+}
+# whether the circle through a, b and c, which run counter-clockwise, holds the point
+circle_holds(mesh: Mesh, a: int, b: int, c: int, point: int) as bool := {
+	x = mesh.xs[point]
+	y = mesh.ys[point]
+	ax = mesh.xs[a] - x
+	ay = mesh.ys[a] - y
+	bx = mesh.xs[b] - x
+	by = mesh.ys[b] - y
+	cx = mesh.xs[c] - x
+	cy = mesh.ys[c] - y
+	a_square = ax * ax + ay * ay
+	b_square = bx * bx + by * by
+	c_square = cx * cx + cy * cy
+	sum = a_square * (bx * cy - by * cx) + b_square * (cx * ay - cy * ax) + c_square * (ax * by - ay * bx)
+	sizes = a_square * (abs(bx * cy) + abs(by * cx)) + b_square * (abs(cx * ay) + abs(cy * ax)) + c_square * (abs(ax * by) + abs(ay * bx))
+	sum > CIRCLE_ROUNDING * sizes
+}

@@ -1,8 +1,9 @@
 /* Voronoi cells: for each site the part of a box nearer to it than to any other. A cell starts as the whole box and is
-   cut along the line half way to each neighbour, the nearest first, until no farther one can reach it. A corner is
-   reckoned from the sites that meet there, always in the same order, so all cells around it get the same floats. */
+   cut along the line half way to each neighbour. A corner is reckoned from the sites that meet there, always in the
+   same order, so all cells around it get the same floats. */
 use fast
 use "box_tree.wax"
+use "neighbours.wax"
 
 # parts of the box's size: how far a corner must stick out to be cut off, and how near two corners or sites are one
 CUT_SLACK := 0.000000000000001
@@ -16,76 +17,51 @@ LEFT := -4
 SLANT := 0.6180339887498949
 
 class Corner { x: float, y: float, edge: int }   # `edge`: the neighbour, or side, along the edge from here to the next corner
-class Sites { points: list<list<float>>, box: Box, tree: BoxTree, size: float }
+class Sites { points: list<list<float>>, box: Box, size: float }
 
 # the cells in the order of the points, as rings; a site outside the box may have an empty one
 cells(points: list<list<float>>, box: Box) as list<list<list<float>>> := {
-	size = max(box.right - box.left, box.top - box.bottom)
+	xs = points.map(p => p[0]) + [box.left, box.right]
+	ys = points.map(p => p[1]) + [box.bottom, box.top]
+	size = max(xs.max - xs.min, ys.max - ys.min)
 	same = size * SAME_PLACE
 	firsts = first_here(points, same)
 	places = (0 .. #points).filter(at => firsts[at] == at)
-	sites = Sites(places.map(at => points[at]), box, box_tree(places.map(at => Box(points[at][0], points[at][1], points[at][0], points[at][1]))), size)
-	order = neighbourly(sites.tree)
-	cells = fill(#places, no_corners())
-	for at in 0 .. #order {
-		next = if at + 1 < #order then at + 1 else max(at - 1, 0)
-		beside = order[next]
-		cells[order[at]] = cell(sites, order[at], away(sites.points[order[at]], sites.points[beside]))
-	}
+	sites = Sites(places.map(at => points[at]), box, size)
+	whole = [Corner(box.left, box.bottom, BELOW), Corner(box.right, box.bottom, RIGHT), Corner(box.right, box.top, ABOVE), Corner(box.left, box.top, LEFT)]
+	cells = fill(#places, whole)
+	each_neighbours(sites.points, (own, neighbour) => { cells[own] = cut(sites, own, neighbour, cells[own]) })
 	rings = with_shared_corners(cells, same)
 	site_at = fill(#points, 0)
 	for at in 0 .. #places { site_at[places[at]] = at }
 	firsts.map(first => rings[site_at[first]])
 }
-no_corners() as list<Corner> := []
-away(a: list<float>, b: list<float>) as float := sqrt(square_way(a, b))
-
-# the cell of one site, looking for neighbours in a circle that grows until it holds all that can matter
-cell(sites: Sites, own: int, first_look: float) as list<Corner> := {
-	box = sites.box
-	site = sites.points[own]
-	corners = [Corner(box.left, box.bottom, BELOW), Corner(box.right, box.bottom, RIGHT), Corner(box.right, box.top, ABOVE), Corner(box.left, box.top, LEFT)]
-	seen = 0.0
-	look = max(first_look, sites.size * SAME_PLACE) * 2
-	while seen < reach(corners, site) {
-		for neighbour in ringed(sites, site, seen, look) {
-			if neighbour[0] >= reach(corners, site) { return corners }
-			corners = cut(sites, own, neighbour[1] as int, corners)
-		}
-		seen = look
-		look = look * 2
-	}
-	corners
-}
-# the sites farther from the site than `seen` and no farther than `look`, as [how far, place], the nearest first
-ringed(sites: Sites, site: list<float>, seen: float, look: float) as list<list<float>> := {
-	around = found(sites.tree, site[0] - look, site[1] - look, site[0] + look, site[1] + look)
-	around.map(at => [away(site, sites.points[at]), float(at)]).filter(n => n[0] > seen and n[0] <= look).sorted(before: (a, b) => a[0] < b[0])
-}
-# a neighbour farther than this cuts nothing off: twice the way to the farthest corner
-reach(corners: list<Corner>, site: list<float>) as float := {
-	farthest = 0.0
-	for corner in corners { farthest = max(farthest, (corner.x - site[0]) ^ 2 + (corner.y - site[1]) ^ 2) }
-	2 * sqrt(farthest)
-}
-# the corners without what is nearer to the neighbour
+# the corners without what is nearer to the neighbour; the same list where it cuts nothing off
 cut(sites: Sites, own: int, neighbour: int, corners: list<Corner>) as list<Corner> := {
 	site = sites.points[own]
-	across = sites.points[neighbour][0] - site[0]
-	up = sites.points[neighbour][1] - site[1]
+	x = site[0]
+	y = site[1]
+	other = sites.points[neighbour]
+	across = other[0] - x
+	up = other[1] - y
 	way = sqrt(across * across + up * up)
 	limit = way * (way / 2 + sites.size * CUT_SLACK)
-	beyond = corners.map(corner => (corner.x - site[0]) * across + (corner.y - site[1]) * up > limit)
-	if not beyond.contains(yes) { return corners }
+	any_beyond = no
+	for corner in corners { if (corner.x - x) * across + (corner.y - y) * up > limit { any_beyond = yes } }
+	if not any_beyond { return corners }
 	kept: list<Corner> = []
-	for at in 0 .. #corners {
-		next = (at + 1) % #corners
-		if not beyond[at] { kept.add(corners[at]) }
-		if beyond[at] != beyond[next] {
-			place = meeting(sites, [own, neighbour, corners[at].edge].sorted)
-			place = if beyond[at] then held_between(corners[next], corners[at], place) else held_between(corners[at], corners[next], place)
-			kept.add(Corner(place[0], place[1], if beyond[at] then corners[at].edge else neighbour))
+	before = corners.last
+	before_beyond = (before.x - x) * across + (before.y - y) * up > limit
+	for corner in corners {
+		beyond = (corner.x - x) * across + (corner.y - y) * up > limit
+		if beyond != before_beyond {
+			place = meeting(sites, own, neighbour, before.edge)
+			place = if beyond then held_between(before, corner, place) else held_between(corner, before, place)
+			kept.add(Corner(place[0], place[1], if beyond then neighbour else before.edge))
 		}
+		if not beyond { kept.add(corner) }
+		before = corner
+		before_beyond = beyond
 	}
 	kept
 }
@@ -99,13 +75,16 @@ held_between(kept: Corner, lost: Corner, place: list<float>) as list<float> := {
 	if along > 0 and along < whole { return place }
 	if along >= whole then [lost.x, lost.y] else [kept.x, kept.y]
 }
-# where the cells of these three meet, given by their places in order; the first may be a side of the box
-meeting(sites: Sites, places: list<int>) as list<float> := {
-	side = places[0]
-	if side >= 0 { return middle(sites.points[places[0]], sites.points[places[1]], sites.points[places[2]]) }
-	a = sites.points[places[1]]
-	across = sites.points[places[2]][0] - a[0]
-	up = sites.points[places[2]][1] - a[1]
+# where the cells of these three meet, in whichever order they are named; one may be a side of the box
+meeting(sites: Sites, one: int, two: int, three: int) as list<float> := {
+	side = min(one, min(two, three))
+	last = max(one, max(two, three))
+	between = one + two + three - side - last
+	a = sites.points[between]
+	b = sites.points[last]
+	if side >= 0 { return middle(sites.points[side], a, b) }
+	across = b[0] - a[0]
+	up = b[1] - a[1]
 	half = (across * across + up * up) / 2
 	if side == LEFT or side == RIGHT {
 		x = if side == LEFT then sites.box.left else sites.box.right
@@ -133,7 +112,7 @@ middle_from(a: list<float>, b: list<float>, c: list<float>) as list<float> := {
 	double = 2 * (bx * cy - by * cx)
 	[a[0] + (cy * b_square - by * c_square) / double, a[1] + (bx * c_square - cx * b_square) / double]
 }
-square_way(a: list<float>, b: list<float>) as float := (a[0] - b[0]) ^ 2 + (a[1] - b[1]) ^ 2
+square_way(a: list<float>, b: list<float>) as float := (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])
 
 /* the corners as rings, those at the same place made one: where more than three cells meet, each three of them give
    the corner a little differently */
