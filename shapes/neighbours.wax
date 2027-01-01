@@ -95,8 +95,10 @@ add_outside(mesh: Mesh, last: int, point: int) := {
 	while turn(mesh, corner, mesh.after[corner], point) < 0 {
 		next = mesh.after[corner]
 		half = #mesh.from
-		mesh.from.extend([next, corner, point])
-		mesh.other_half.extend([OUTSIDE, OUTSIDE, OUTSIDE])
+		mesh.from.add(next)
+		mesh.from.add(corner)
+		mesh.from.add(point)
+		for side in 0 .. 3 { mesh.other_half.add(OUTSIDE) }
 		join_halves(mesh, half, mesh.hull_half[corner])
 		join_halves(mesh, half + 1, open)
 		join_halves(mesh, half + 2, OUTSIDE)

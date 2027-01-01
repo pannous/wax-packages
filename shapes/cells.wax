@@ -2,6 +2,7 @@
    cut along the line half way to each neighbour, unless the triangles around the site give it whole. A corner is reckoned from the sites that meet there, always in the
    same order, so all cells around it get the same floats. */
 use fast
+use "arrangement.wax"
 use "box_tree.wax"
 use "neighbours.wax"
 
@@ -13,8 +14,8 @@ BELOW := -1
 RIGHT := -2
 ABOVE := -3
 LEFT := -4
-# along this slant no two points of a regular pattern are level
-SLANT := 0.6180339887498949
+# the squares of the hash table are so many times as wide as two places that are one
+SQUARE := 16
 
 class Corner { x: float, y: float, edge: int } # `edge`: the neighbour, or side, along the edge from here to the next corner
 class Sites { points: list<list<float>>, box: Box, size: float }
@@ -23,16 +24,17 @@ class Sites { points: list<list<float>>, box: Box, size: float }
 cells(points: list<list<float>>, box: Box) as list<list<list<float>>> := {
 	xs = points.map(p => p[0]) + [box.left, box.right]
 	ys = points.map(p => p[1]) + [box.bottom, box.top]
-	size = max(xs.max - xs.min, ys.max - ys.min)
+	extent = Box(xs.min, ys.min, xs.max, ys.max)
+	size = max(extent.right - extent.left, extent.top - extent.bottom)
 	same = size * SAME_PLACE
-	firsts = first_here(points, same)
+	firsts = first_here(points, extent, same)
 	places = (0 .. #points).filter(at => firsts[at] == at)
 	sites = Sites(places.map(at => points[at]), box, size)
 	mesh = mesh_of(sites.points)
 	corners = (0 .. #mesh.from ÷ 3).map(triangle => meeting(sites, mesh.from[3 * triangle], mesh.from[3 * triangle + 1], mesh.from[3 * triangle + 2]))
 	cells = whole_cells(sites, mesh, corners)
 	cut_cells(sites, mesh, corners, cells)
-	rings = with_shared_corners(corners, cells, same)
+	rings = with_shared_corners(corners, cells, box, same)
 	site_at = fill(#points, 0)
 	for at in 0 .. #places { site_at[places[at]] = at }
 	firsts.map(first => rings[site_at[first]])
@@ -170,8 +172,8 @@ square_way(a: list<float>, b: list<float>) as float := (a[0] - b[0]) * (a[0] - b
 
 /* the cells as rings, corners at the same place made one: where more than three cells meet, each three of them give the
    corner a little differently */
-with_shared_corners(corners: list<list<float>>, cells: list<list<int>>, same: float) as list<list<list<float>>> := {
-	firsts = first_here(corners, same)
+with_shared_corners(corners: list<list<float>>, cells: list<list<int>>, box: Box, same: float) as list<list<list<float>>> := {
+	firsts = first_here(corners, box, same)
 	cells.map(cell => {
 		ring: list<list<float>> = []
 		if #cell > 0 {
@@ -184,22 +186,35 @@ with_shared_corners(corners: list<list<float>>, cells: list<list<int>>, same: fl
 		ring
 	})
 }
-# for each point the place of the first one no farther from it than `same` either way, which is its own if there is none
-first_here(points: list<list<float>>, same: float) as list<int> := {
-	order = (0 .. #points).map(at => [points[at][0] + points[at][1] * SLANT, float(at)]).sorted(before: (a, b) => a[0] < b[0])
-	firsts = (0 .. #points).map(at => at)
-	for at in 0 .. #order {
-		place = order[at][1] as int
-		if firsts[place] == place {
-			next = at + 1
-			while next < #order and order[next][0] - order[at][0] <= same * 2 {
-				other = order[next][1] as int
-				if firsts[other] == other and abs(points[other][0] - points[place][0]) <= same and abs(points[other][1] - points[place][1]) <= same {
-					firsts[other] = place
-				}
-				next += 1
+/* for each point the place of the first one no farther from it than `same` either way, which is its own if there is
+   none: a hash table over small squares, in which a point looks into each square it is so near to. Points far outside
+   the box, or nowhere (not a number), stay by themselves. */
+first_here(points: list<list<float>>, box: Box, same: float) as list<int> := {
+	seen = Seen(points, widened(box, max(box.right - box.left, box.top - box.bottom)), same, fill(2 * #points + 1, NONE))
+	(0 .. #points).map(at => first_or_own(seen, at))
+}
+# the places met so far that are the first ones there, `slots` the hash table of them
+class Seen { points: list<list<float>>, box: Box, same: float, slots: list<int> }
+first_or_own(seen: Seen, at: int) as int := {
+	x = seen.points[at][0]
+	y = seen.points[at][1]
+	if not (x >= seen.box.left and x <= seen.box.right and y >= seen.box.bottom and y <= seen.box.top) { return at }
+	width = if seen.same > 0 then seen.same * SQUARE else 1.0
+	from_left = x - seen.box.left
+	from_bottom = y - seen.box.bottom
+	for column in (floor((from_left - seen.same) / width) as int) .. (floor((from_left + seen.same) / width) as int) + 1 {
+		for row in (floor((from_bottom - seen.same) / width) as int) .. (floor((from_bottom + seen.same) / width) as int) + 1 {
+			slot = slot_of(seen, column, row)
+			while seen.slots[slot] != NONE {
+				other = seen.points[seen.slots[slot]]
+				if abs(other[0] - x) <= seen.same and abs(other[1] - y) <= seen.same { return seen.slots[slot] }
+				slot = (slot + 1) % #seen.slots
 			}
 		}
 	}
-	firsts
+	slot = slot_of(seen, floor(from_left / width) as int, floor(from_bottom / width) as int)
+	while seen.slots[slot] != NONE { slot = (slot + 1) % #seen.slots }
+	seen.slots[slot] = at
+	at
 }
+slot_of(seen: Seen, column: int, row: int) as int := ((column + 1) % HASH_PRIMES[0] * HASH_PRIMES[1] + row + 1) % #seen.slots
