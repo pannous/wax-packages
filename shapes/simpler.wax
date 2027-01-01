@@ -10,7 +10,14 @@ use "turning.wax"
 LEAST_RING := 4
 
 # the points of all lines in one list, whether each is still in use, and the places of its neighbours in use
-class Simplifying { points: list<list<float>>, used: list<bool>, before: list<int>, after: list<int>, tree: BoxTree, tolerance: float }
+class Simplifying {
+	points: list<list<float>>
+	used: list<bool>
+	before: list<int>
+	after: list<int>
+	tree: BoxTree
+	tolerance: float
+}
 
 # the lines simplified together; a ring is given closed, its first point repeated at its end, and comes back so
 simplified(lines: list<list<list<float>>>, tolerance: float) as list<list<list<float>>> := {
@@ -97,7 +104,7 @@ straightens(work: Simplifying, chain: list<int>) as bool := {
 on_edge(p: list<float>, a: list<float>, b: list<float>) as bool := {
 	turning(a[0], a[1], b[0], b[1], p[0], p[1]) == 0 and min(a[0], b[0]) <= p[0] and p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] and p[1] <= max(a[1], b[1])
 }
-/* whether the ring surrounds the point an odd number of times; on the ring itself either answer may come */
+# whether the ring surrounds the point an odd number of times; on the ring itself either answer may come
 surrounds(ring: list<list<float>>, p: list<float>) as bool := {
 	inside = no
 	before = ring.last
@@ -110,7 +117,7 @@ surrounds(ring: list<list<float>>, p: list<float>) as bool := {
 # whether the edge from a to b crosses the ray from the point to the right; an edge owns its lower end
 crosses_ray(a: list<float>, b: list<float>, p: list<float>) as bool := {
 	rises = b[1] > p[1]
-	rises != (a[1] > p[1]) and (turning(a[0], a[1], b[0], b[1], p[0], p[1]) > 0) == rises
+	rises != a[1] > p[1] and turning(a[0], a[1], b[0], b[1], p[0], p[1]) > 0 == rises
 }
 # how far the point is from the nearest of the edge from a to b
 distance_to_edge(p: list<float>, a: list<float>, b: list<float>) as float := edge_distance(p[0], p[1], a[0], a[1], b[0], b[1])

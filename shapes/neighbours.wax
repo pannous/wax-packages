@@ -14,8 +14,8 @@ OUTSIDE := -1
 
 class Mesh {
 	xs: list<float>, ys: list<float>,
-	from: list<int>, other_half: list<int>,   # the same edge in the triangle beside it, or OUTSIDE
-	after: list<int>, before: list<int>, hull_half: list<int>   # around the hull: the next point, the last one, the half edge to the next
+	from: list<int>, other_half: list<int>, # the same edge in the triangle beside it, or OUTSIDE
+	after: list<int>, before: list<int>, hull_half: list<int> # around the hull: the next point, the last one, the half edge to the next
 }
 
 # calls `visit` with the places of every two neighbours, both ways around; no two points may be at the same place

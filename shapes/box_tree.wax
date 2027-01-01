@@ -14,7 +14,6 @@ class BoxTree { nodes: list<TreeNode> = [], leaves: int = 0 }
 touching(a: Box, b: Box) as bool := a.left <= b.right and b.left <= a.right and a.bottom <= b.top and b.bottom <= a.top
 # the box grown by a margin on every side
 widened(box: Box, margin: float) as Box := Box(box.left - margin, box.bottom - margin, box.right + margin, box.top + margin)
-around_both(a: Box, b: Box) as Box := Box(min(a.left, b.left), min(a.bottom, b.bottom), max(a.right, b.right), max(a.top, b.top))
 
 # near ones side by side: strips from left to right, each strip upwards
 packed(nodes: list<TreeNode>) as list<TreeNode> := {
@@ -71,7 +70,9 @@ leaves_in(tree: BoxTree, left: float, bottom: float, right: float, top: float) a
 		if node.children == 0 { if meets(node, left, bottom, right, top) { leaves.add(node) } }
 		else {
 			for child in node.first .. node.first + node.children {
-				if meets(nodes[child], left, bottom, right, top) { if child < tree.leaves { leaves.add(nodes[child]) } else { waiting.add(child) } }
+				if meets(nodes[child], left, bottom, right, top) {
+					if child < tree.leaves { leaves.add(nodes[child]) } else { waiting.add(child) }
+				}
 			}
 		}
 	}
@@ -91,7 +92,11 @@ each_meeting_pair(tree: BoxTree, visit: (int, int) -> ø) := {
 			partners = leaves_in(tree, group.left, group.bottom, group.right, group.top)
 			for child in group.first .. group.first + group.children {
 				leaf = nodes[child]
-				for partner in partners { if partner.first > leaf.first and meets(partner, leaf.left, leaf.bottom, leaf.right, leaf.top) { visit(leaf.first, partner.first) } }
+				for partner in partners {
+					if partner.first > leaf.first and meets(partner, leaf.left, leaf.bottom, leaf.right, leaf.top) {
+						visit(leaf.first, partner.first)
+					}
+				}
 			}
 		}
 	}

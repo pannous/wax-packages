@@ -16,7 +16,7 @@ LEFT := -4
 # along this slant no two points of a regular pattern are level
 SLANT := 0.6180339887498949
 
-class Corner { x: float, y: float, edge: int }   # `edge`: the neighbour, or side, along the edge from here to the next corner
+class Corner { x: float, y: float, edge: int } # `edge`: the neighbour, or side, along the edge from here to the next corner
 class Sites { points: list<list<float>>, box: Box, size: float }
 
 # the cells in the order of the points, as rings; a site outside the box may have an empty one
@@ -137,7 +137,9 @@ first_here(points: list<list<float>>, same: float) as list<int> := {
 			next = at + 1
 			while next < #order and order[next][0] - order[at][0] <= same * 2 {
 				other = order[next][1] as int
-				if firsts[other] == other and abs(points[other][0] - points[place][0]) <= same and abs(points[other][1] - points[place][1]) <= same { firsts[other] = place }
+				if firsts[other] == other and abs(points[other][0] - points[place][0]) <= same and abs(points[other][1] - points[place][1]) <= same {
+					firsts[other] = place
+				}
 				next += 1
 			}
 		}

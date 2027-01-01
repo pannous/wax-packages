@@ -14,13 +14,13 @@ lost(a: float, b: float, product: float) as float := {
 	b_high = SPLITTER * b - (SPLITTER * b - b)
 	a_low = a - a_high
 	b_low = b - b_high
-	((a_high * b_high - product) + a_high * b_low + a_low * b_high) + a_low * b_low
+	a_high * b_high - product + a_high * b_low + a_low * b_high + a_low * b_low
 }
 # a * b - c * d with both rounding errors added back
 precise_difference(a: float, b: float, c: float, d: float) as float := {
 	left = a * b
 	right = c * d
-	(left - right) + (lost(a, b, left) - lost(c, d, right))
+	left - right + (lost(a, b, left) - lost(c, d, right))
 }
 # twice the area of the triangle a b c: positive when it turns counter-clockwise, 0 when the points lie in one line
 turning(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) as float := {

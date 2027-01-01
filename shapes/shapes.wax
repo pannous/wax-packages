@@ -66,7 +66,7 @@ area(s: Shapes) as float := s.shapes.map(part => area(part)).sum
 length(shape: Shape) as float := lines_of(shape).map(line => line_length(line)).sum
 line_length(line: list<list<float>>) as float := (1 .. #line).map(at => geo_distance(line[at - 1], line[at])).sum
 
-/* the center of weight: of an area its surface's, of lines their length's, of points their mean */
+# the center of weight: of an area its surface's, of lines their length's, of points their mean
 centroid(a: Area) as list<float> := {
 	weights = a.polygons.map(polygon => moments(polygon))
 	whole = weights.map(m => m.double_area).sum
@@ -253,7 +253,7 @@ ring_segments(ring: list<list<float>>, grid: Grid, first: int, second: int) as l
 segments(polygons: list<Polygon>, grid: Grid, first: int, second: int) as list<Segment> := polygons.flat_map(polygon => oriented_rings(polygon).flat_map(ring => ring_segments(ring, grid, first, second)))
 # the polygon's rings with its inside on their left
 oriented_rings(polygon: Polygon) as list<list<list<float>>> := [turned(polygon.border, no)] + polygon.holes.map(hole => turned(hole, yes))
-turned(ring: list<list<float>>, clockwise: bool) as list<list<float>> := if (moments(ring).double_area < 0) != clockwise then ring.reverse else ring
+turned(ring: list<list<float>>, clockwise: bool) as list<list<float>> := if moments(ring).double_area < 0 != clockwise then ring.reverse else ring
 # what the arrangement holds inside, back from the grid
 area_within(plane: Arrangement, grid: Grid, inside: (int, int) -> bool) as Area := {
 	Area(patches(plane, inside).map(patch => {
@@ -263,7 +263,9 @@ area_within(plane: Arrangement, grid: Grid, inside: (int, int) -> bool) as Area 
 }
 # a border that runs around nothing but outside tells an area that crosses itself
 checked(plane: Arrangement) as Arrangement := {
-	if plane.first.any(cover => cover < 0) or plane.second.any(cover => cover < 0) { raise "shapes: an area crosses itself; `repaired(area)` makes it a valid one" }
+	if plane.first.any(cover => cover < 0) or plane.second.any(cover => cover < 0) {
+		raise "shapes: an area crosses itself; `repaired(area)` makes it a valid one"
+	}
 	plane
 }
 overlay(a: list<Polygon>, b: list<Polygon>, width: float, inside: (int, int) -> bool) as Area := {
@@ -289,7 +291,7 @@ difference(a: Area, b: Area, grid: float = 0) as Area := {
 	if empty(a) { return a }
 	overlay(a.polygons, polygons_near(b, bounds(a)), grid, (first, second) => first > 0 and second <= 0)
 }
-symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.polygons, b.polygons, grid, (first, second) => (first > 0) != (second > 0))
+symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.polygons, b.polygons, grid, (first, second) => first > 0 != second > 0)
 union(a: Area, b: Area, grid: float = 0) as Area := union([a, b], grid)
 union(areas: list<Area>, grid: float = 0) as Area := {
 	finest = grid_for(areas.flat_map(a => points_of(a)), 0)
@@ -329,7 +331,9 @@ buffer(shape: Shape, distance: float, corners: int = 16) as Area := {
 }
 buffer(a: Area, distance: float, corners: int = 16) as Area := {
 	if distance == 0 { return a }
-	if distance > 0 { return grown(a.polygons.map(polygon => oriented_rings(polygon).map(ring => offset_ring(ring, distance, corners)))) }
+	if distance > 0 {
+		return grown(a.polygons.map(polygon => oriented_rings(polygon).map(ring => offset_ring(ring, distance, corners))))
+	}
 	# each polygon by itself: what one takes off at its border is not its neighbour's
 	Area(a.polygons.flat_map(polygon => grown([oriented_rings(polygon).map(ring => offset_ring(ring, distance, corners))]).polygons))
 }
@@ -377,9 +381,27 @@ opened(ring: list<list<float>>) as list<list<float>> := if #ring > 1 and ring[0]
 # the shape as a GeoJSON geometry, a map that `.json` writes; its rings are closed, borders run counter-clockwise
 geojson(a: Area) as map<text, any> := {
 	polygons = a.polygons.map(polygon => oriented_rings(polygon).map(ring => ring + [ring[0]]))
-	if #polygons == 1 then {type: "Polygon", coordinates: polygons[0]} else {type: "MultiPolygon", coordinates: polygons}
+	if #polygons == 1 then {
+		type: "Polygon"
+		coordinates: polygons[0]
+	} else {
+		type: "MultiPolygon"
+		coordinates: polygons
+	}
 }
-geojson(shape: Points) as map<text, any> := if #shape.points == 1 then {type: "Point", coordinates: shape.points[0]} else {type: "MultiPoint", coordinates: shape.points}
-geojson(shape: Lines) as map<text, any> := if #shape.lines == 1 then {type: "LineString", coordinates: shape.lines[0]} else {type: "MultiLineString", coordinates: shape.lines}
-geojson(s: Shapes) as map<text, any> := {type: "GeometryCollection", geometries: s.shapes.map(part => geojson(part))}
+geojson(shape: Points) as map<text, any> := if #shape.points == 1 then {
+	type: "Point"
+	coordinates: shape.points[0]
+} else {
+	type: "MultiPoint"
+	coordinates: shape.points
+}
+geojson(shape: Lines) as map<text, any> := if #shape.lines == 1 then {
+	type: "LineString"
+	coordinates: shape.lines[0]
+} else {
+	type: "MultiLineString"
+	coordinates: shape.lines
+}
+geojson(s: Shapes) as map<text, any> := { type: "GeometryCollection", geometries: s.shapes.map(part => geojson(part)) }
 geojson(shape: Shape) as map<text, any> := raise "shapes: this shape has no GeoJSON form"

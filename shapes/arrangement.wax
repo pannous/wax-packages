@@ -225,7 +225,9 @@ group_of(plane: Arrangement, start: int, met: list<bool>) as list<int> := {
 leftmost(plane: Arrangement, nodes: list<int>) as int := {
 	best = nodes[0]
 	for node in nodes {
-		if plane.xs[node] < plane.xs[best] or plane.xs[node] == plane.xs[best] and plane.ys[node] < plane.ys[best] { best = node }
+		if plane.xs[node] < plane.xs[best] or plane.xs[node] == plane.xs[best] and plane.ys[node] < plane.ys[best] {
+			best = node
+		}
 	}
 	best
 }
@@ -246,7 +248,7 @@ cover_left_of(plane: Arrangement, tree: BoxTree, far_left: float, node: int) as 
 		from = plane.target[way + 1]
 		to = plane.target[way]
 		rises = plane.ys[to] > y
-		if rises != (plane.ys[from] > y) {
+		if rises != plane.ys[from] > y {
 			side = side_of(plane, from, to, node)
 			# the ray, seen from the node, enters an edge's other side: a falling edge has the node on its left
 			if rises and side < 0 {
@@ -398,7 +400,7 @@ ring_holds(plane: Arrangement, ring: list<int>, node: int) as bool := {
 	before = ring.last
 	for node_after in ring {
 		rises = plane.ys[node_after] > y
-		if rises != (plane.ys[before] > y) and (side_of(plane, before, node_after, node) > 0) == rises { holds = not holds }
+		if rises != plane.ys[before] > y and side_of(plane, before, node_after, node) > 0 == rises { holds = not holds }
 		before = node_after
 	}
 	holds
@@ -406,7 +408,7 @@ ring_holds(plane: Arrangement, ring: list<int>, node: int) as bool := {
 ring_size(plane: Arrangement, ring: list<int>) as float := {
 	double = 0.0
 	origin = ring[0]
-	for at in 1 upto #ring - 1 { double += side_of(plane, origin, ring[at], ring[at + 1]) }
+	for at in 1 .. #ring - 1 { double += side_of(plane, origin, ring[at], ring[at + 1]) }
 	abs(double) / 2
 }
 /* the inside as patches, each its outer ring, counter-clockwise, and then its holes, clockwise; a ring is a list of
@@ -437,7 +439,9 @@ give_holes(plane: Arrangement, found_patches: list<list<list<int>>>, holes: list
 		box = ring_box(plane, hole)
 		owner = UNCUT
 		for patch in found(tree, box) {
-			if sizes[patch] > size and (owner == UNCUT or sizes[patch] < sizes[owner]) and ring_holds(plane, found_patches[patch][0], hole[0]) { owner = patch }
+			if sizes[patch] > size and (owner == UNCUT or sizes[patch] < sizes[owner]) and ring_holds(plane, found_patches[patch][0], hole[0]) {
+				owner = patch
+			}
 		}
 		if owner == UNCUT { raise "shapes: a hole lies in no area" }
 		found_patches[owner].add(hole)

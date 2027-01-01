@@ -8,6 +8,7 @@ The package registry of the [Wax](https://github.com/pannous/wax) language: one 
 | [colors](colors) | hsl, palettes and contrast on top of the standard module `color` |  
 | [egraph](egraph) | equality saturation over code: the smallest form under laws, and whether two forms are equal |  
 | [life](life) | Conway's Game of Life, as text or on the canvas |  
+| [shapes](shapes) | areas with holes: union, intersection, difference, buffers, Voronoi cells, simpler borders, GeoJSON |  
 | [svg](svg) | SVG pictures and bar charts as text |  
 | [uniscript](uniscript) | two more words of the [uniscript](https://github.com/pannous/uniscript) library, readable names for Unicode |  
 | [webgl](webgl) | filled polygons, stars, grids and bar charts on the canvas of `use draw` |  

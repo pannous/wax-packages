@@ -1,0 +1,16 @@
+#!/usr/bin/env wax
+# wax example.wax: a park with a pond, a path through it, and which of three benches is the nearest
+use "shapes.wax"
+
+park = polygon([[0, 0], [8, 0], [8, 6], [0, 6]], holes: [[[3, 2], [5, 2], [5, 4], [3, 4]]])
+path = buffer(Lines([[[-1, 1], [9, 1]]]), 0.5)
+print "the park without its pond: ${area(park)}, its borders ${length(park)}"
+print "the path inside the park: ${area(intersection(park, path))}"
+lawn = difference(park, path)
+print "the lawn: ${area(lawn)}, in ${#parts(lawn)} parts"
+print "a swimmer at 4, 3 is ${distance(park, [4, 3])} from land"
+
+benches = [[1, 3], [7, 3], [4, 5]]
+cells = voronoi(benches, around: bounds(park))
+for at in 0 .. #benches { print "bench ${at} is the nearest for ${round(area(intersection(cells[at], lawn)), 2)} of the lawn" }
+print geojson(simplify(cells[2], 0.1)).json

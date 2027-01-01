@@ -41,7 +41,7 @@ offset_ring(ring: list<list<float>>, distance: float, corners: int) as list<list
 		turned_back = dot < 0 and abs(cross) < 0.000000000001
 		angle = if turned_back then (if distance > 0 then pi else -pi) else atan2(cross, dot)
 		if angle * distance >= 0 {
-			steps = max(1, (abs(angle) / QUARTER * corners + 0.5) as int)
+			steps = max(1, abs(angle) / QUARTER * corners + 0.5 as int)
 			for step in 0 to steps { curve.add(moved(corner, in_x, in_y, angle * step / steps, distance)) }
 		} else {
 			taken = abs(distance) * tan(abs(angle) / 2)

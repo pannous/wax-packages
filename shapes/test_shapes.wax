@@ -1,0 +1,92 @@
+# outcome tests of the shapes package: wax test_shapes.wax; the numbers not plain by hand are shapely's for the same shapes
+use "shapes.wax"
+use json
+
+NEAR := 0.000000001
+close(a: float, b: float) as bool := abs(a - b) <= NEAR
+
+park = polygon([[0, 0], [8, 0], [8, 6], [0, 6]], holes: [[[3, 2], [5, 2], [5, 4], [3, 4]]])
+field = polygon([[6, -1], [12, -1], [10, 5]])
+square = polygon([[0, 0], [1, 0], [1, 1], [0, 1]])
+
+# measures: a hole takes away from the area and adds to the border
+assert area(park) == 44
+assert length(park) == 36
+assert centroid(park) == [4, 3]
+assert length(Lines([[[0, 0], [3, 4]], [[1, 1], [1, 3]]])) == 7
+assert area(only_area(hull([[1, 1], [3, 1], [2, 4], [6, 5], [3, 2]]))) == 9.5
+
+# overlays
+assert close(area(union(park, field)), 60.66666666666667)
+assert close(area(intersection(park, field)), 1.3333333333333333)
+assert close(area(difference(park, field)), 42.666666666666664)
+assert close(area(symmetric_difference(park, field)), 59.33333333333333)
+assert #parts(symmetric_difference(park, field)) == 2
+# shared borders vanish without a sliver: 100 tiles with sides of a tenth are one square without a hole
+tiles = (0 .. 100).map(at => transformed(square, p => [(p[0] + at % 10) / 10, (p[1] + at ÷ 10) / 10]))
+whole = union(tiles)
+assert #rings(whole) == 1
+assert close(area(whole), 1)
+assert empty(difference(whole, union(tiles.reverse)))
+# areas that only touch share nothing, and a ring of areas around a gap keeps it as a hole
+assert empty(intersection(square, transformed(square, p => [p[0] + 1, p[1]])))
+frame = tiles.filter(tile => not contains(tile, [0.55, 0.55]))
+assert #rings(union(frame)) == 2
+assert close(area(union(frame)), 0.99)
+# every point of the result on a grid
+coarse = union([park, field], grid: 0.5)
+assert points_of(coarse).all(p => p[0] * 2 == round(p[0] * 2) and p[1] * 2 == round(p[1] * 2))
+
+# a figure of eight is refused, and repaired it is two triangles
+eight = polygon([[0, 0], [4, 4], [4, 0], [0, 4]])
+refused = try { union(eight, square); no } catch { yes }
+assert refused
+assert area(repaired(eight)) == 8
+assert #parts(repaired(eight)) == 2
+
+# buffers, their round corners with 4 or 8 edges to a quarter circle
+assert close(area(buffer(park, 1, corners: 4)), 79.0614674589207)
+assert #rings(buffer(park, 1, corners: 4)) == 1
+assert close(area(buffer(park, -1, corners: 4)), 8.93853254107928)
+assert #parts(buffer(park, -1, corners: 4)) == 2
+assert empty(buffer(park, -2))
+assert close(area(buffer(Points([[2, 3]]), 1, corners: 8)), 3.121445152258052)
+assert close(area(buffer(Lines([[[0, 0], [4, 0], [4, 3]]]), 0.5, corners: 8)), 7.725451610080642)
+
+# Voronoi cells, each at the place of its point; the same point twice has the same cell
+cells = voronoi([[1, 1], [3, 1], [2, 4], [6, 5], [2, 4]], around: box(0, 0, 8, 6))
+assert close(area(cells[0]), 5.333333333333334)
+assert close(area(cells[1]), 12.768429487179487)
+assert close(area(cells[2]), 13.311698717948715)
+assert close(area(cells[3]), 16.586538461538463)
+assert rings(cells[4]) == rings(cells[2])
+assert close(area(union(cells)), 48)
+assert #rings(union(cells)) == 1
+
+# simpler lines, lines in small steps, points on a grid
+assert simplify(Lines([[[0, 0], [1, 0.1], [2, -0.1], [3, 5], [4, 6], [5, 7], [6, 8.1], [7, 9], [8, 9], [9, 9]]]), 1).lines == [[[0, 0], [2, -0.1], [3, 5], [7, 9], [9, 9]]]
+assert #rings(simplify(park, 100)) == 2
+assert segmentize(Lines([[[0, 0], [3, 0]]]), 1).lines == [[[0, 0], [1, 0], [2, 0], [3, 0]]]
+assert points_of(on_grid(polygon([[0.04, 0], [1.02, 0], [1.01, 0.97]]), 0.1)) == [[0, 0], [1, 0], [1, 1]]
+
+# points and areas: the border belongs to an area, the inside of a hole does not
+assert contains(park, [1, 1])
+assert contains(park, [3, 3])
+assert not contains(park, [4, 3])
+assert distance(park, [4, 3]) == 1
+assert distance(park, [11, 10]) == 5
+assert distance(park, [1, 1]) == 0
+index = index_of_areas([park, field, square])
+assert near(index, [0.5, 0.5]) == [0, 2]
+assert near(index, [8.5, 5], 1) == [0]
+assert near(index, [4, 3]) == []
+assert near(index, [20, 20], 1) == []
+
+# GeoJSON there and back; rings are closed in it, and a border runs counter-clockwise
+written = geojson(square).json
+assert written == "{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}"
+assert area(only_area(from_geojson(parse_json(geojson(park).json)))) == 44
+feature = parse_json("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[0,0],[3,4]]}}")
+assert length(from_geojson(feature)) == 5
+assert empty(only_area(from_geojson(feature)))
+print "shapes: all checks passed"
