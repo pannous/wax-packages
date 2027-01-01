@@ -80,6 +80,53 @@ centroid(shape: Lines) as list<float> := {
 	[0, 1].map(axis => (0 .. #steps).map(at => lengths[at] * (steps[at][0][axis] + steps[at][1][axis])).sum / (2 * lengths.sum))
 }
 
+/* a point surely inside: of an area the middle of the widest stretch a level line has inside one of its polygons, the
+   line half way between the two corner heights next to the middle of the polygon's box; of lines the inner corner
+   nearest to the centroid, or the nearest end if there is none; of points the one nearest to the centroid. Of a
+   collection its areas count, else its lines, else its points. */
+point_inside(a: Area) as list<float> := {
+	stretches = a.polygons.map(polygon => widest_stretch(polygon))
+	if stretches is empty { raise "shapes: an empty shape has no point inside" }
+	best = stretches[0]
+	for stretch in stretches { if stretch.right - stretch.left > best.right - best.left { best = stretch } }
+	[(best.left + best.right) / 2, best.height]
+}
+point_inside(shape: Lines) as list<float> := {
+	inner = shape.lines.flat_map(line => line.drop(1).take(max(#line - 2, 0)))
+	nearest_to(if inner is empty then shape.lines.flatten else inner, shape)
+}
+point_inside(shape: Points) as list<float> := nearest_to(shape.points, shape)
+point_inside(s: Shapes) as list<float> := {
+	area = only_area(s)
+	if not empty(area) { return point_inside(area) }
+	lines = lines_of(s)
+	if lines is empty then point_inside(Points(points_of(s))) else point_inside(Lines(lines))
+}
+point_inside(shape: Shape) as list<float> := raise "shapes: this shape has no point inside"
+# the first of the points that are nearest to the shape's centroid
+nearest_to(points: list<list<float>>, shape: Shape) as list<float> := {
+	if points is empty { raise "shapes: an empty shape has no point inside" }
+	center = centroid(shape)
+	ways = points.map(point => geo_distance(point, center))
+	points[ways.index_of(ways.min)]
+}
+class Stretch { left: float, right: float, height: float }
+widest_stretch(polygon: Polygon) as Stretch := {
+	corners = rings(polygon).flatten
+	low = corners.map(p => p[1]).min
+	high = corners.map(p => p[1]).max
+	middle = (low + high) / 2
+	height = (corners.map(p => p[1]).filter(y => y <= middle).max + corners.map(p => p[1]).filter(y => y > middle or y == high).min) / 2
+	crossed = rings(polygon).flat_map(ring => edges(ring)).filter(edge => edge[0][1] > height != edge[1][1] > height)
+	across = crossed.map(edge => edge[0][0] + (height - edge[0][1]) * (edge[1][0] - edge[0][0]) / (edge[1][1] - edge[0][1])).sorted
+	# a flat polygon has no inside: one of its corners stands for it
+	best = Stretch(corners[0][0], corners[0][0], corners[0][1])
+	for at in 0 .. #across ÷ 2 {
+		if across[2 * at + 1] - across[2 * at] > best.right - best.left { best = Stretch(across[2 * at], across[2 * at + 1], height) }
+	}
+	best
+}
+
 # the lines of a shape, an area's rings closed by their first point
 lines_of(shape: Shape) as list<list<list<float>>> := []
 lines_of(shape: Lines) as list<list<list<float>>> := shape.lines

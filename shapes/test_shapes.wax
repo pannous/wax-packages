@@ -103,4 +103,17 @@ assert area(only_area(from_geojson(parse_json(geojson(park).json)))) == 44
 feature = parse_json("{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[0,0],[3,4]]}}")
 assert length(from_geojson(feature)) == 5
 assert empty(only_area(from_geojson(feature)))
+
+# a point surely inside, also where the centroid lies in a hole; of lines and points one of their own
+assert point_inside(park) == [1.5, 3]
+assert point_inside(polygon([[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]])) == [0.5, 2.5]
+assert point_inside(Area(square.polygons + [Polygon([[10, 0], [14, 0], [14, 2], [10, 2]])])) == [12, 1]
+assert point_inside(Lines([[[0, 0], [1, 0], [5, 1], [9, 0]]])) == [5, 1]
+assert point_inside(Lines([[[0, 0], [4, 0]]])) == [0, 0]
+assert point_inside(Points([[0, 0], [5, 5], [6, 4]])) == [5, 5]
+# many areas that overlap their neighbours only, and many over each other
+steps = (0 .. 40).map(at => area_of(box(at * 2, at % 2, at * 2 + 3, at % 2 + 4)))
+assert area(union(steps)) == 363
+assert #rings(union(steps)) == 1
+assert area(union((0 .. 40).map(at => area_of(box(0, 0, 40 - at, at + 1))))) == 820
 print "shapes: all checks passed"
