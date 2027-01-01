@@ -17,3 +17,7 @@ Open:
   1338 buffers by 2.0 3600 to 300 ms. Wide buffers spend their time on crossings of the offset curve at inward corners;  
   simplifying the border by a small part of the distance first, as shapely does, would save most of them.  
 - `hull` uses `return` in place of `if … else` until Wax builds that form for classes with a shared parent.  
+- Wanted by a user: a public `widened(box, margin)`, since `use shapes` does not show the one in `box_tree.wax`; and a way  
+  to name the box type in a program, where `Box` means the one of Wax's module `scene`. Until then a program hands over  
+  an `Area` and takes `bounds` of it.  
+- Once Wax reads every decimal number exactly: GeoJSON must come back bit for bit (`look4.py`).  
