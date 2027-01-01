@@ -1,0 +1,125 @@
+/* Lines and rings with fewer points, none of them farther from the new line than the tolerance (D. H. Douglas and
+   T. K. Peucker, 1973), and nothing crossing that did not cross before: a stretch is straightened only where no other
+   point that is still in use lies between it and its chord. Then no other line can cross the chord, since it would
+   have to end in between (compare A. Saalfeld, "Topologically consistent line simplification", 1999). */
+use fast
+use "box_tree.wax"
+use "turning.wax"
+
+# a closed ring keeps at least three points, which are four with the first one repeated
+LEAST_RING := 4
+
+# the points of all lines in one list, whether each is still in use, and the places of its neighbours in use
+class Simplifying { points: list<list<float>>, used: list<bool>, before: list<int>, after: list<int>, tree: BoxTree, tolerance: float }
+
+# the lines simplified together; a ring is given closed, its first point repeated at its end, and comes back so
+simplified(lines: list<list<list<float>>>, tolerance: float) as list<list<list<float>>> := {
+	points = lines.flatten
+	places = 0 .. #points
+	work = Simplifying(points, fill(#points, yes), places.map(at => max(at - 1, 0)), places.map(at => min(at + 1, #points - 1)), box_tree(points.map(p => Box(p[0], p[1], p[0], p[1])), in_order: yes), tolerance)
+	start = 0
+	simpler: list<list<list<float>>> = []
+	for line in lines {
+		simpler.add(simplified_line(work, start, start + #line - 1))
+		start += #line
+	}
+	simpler
+}
+simplified_line(work: Simplifying, first: int, last: int) as list<list<float>> := {
+	if last - first < 2 { return (first to last).map(at => work.points[at]) }
+	ring = work.points[first] == work.points[last]
+	kept = [first]
+	keep_section(work, first, last, 1, if ring then LEAST_RING else 2, kept)
+	if ring and #kept > LEAST_RING { drop_seam(work, kept) }
+	kept.map(at => work.points[at])
+}
+# the points to keep of the section after its first, added to `kept`
+keep_section(work: Simplifying, from: int, until: int, depth: int, least: int, kept: list<int>) := {
+	if until == from + 1 { kept.add(until) } else {
+		farthest = from + 1
+		longest = -1.0
+		for at in from + 1 .. until {
+			away = distance_to_edge(work.points[at], work.points[from], work.points[until])
+			if away > longest {
+				longest = away
+				farthest = at
+			}
+		}
+		# a ring must not collapse: until it has points enough, the first sections are cut whatever the tolerance
+		enough = #kept >= least or depth + 1 >= least
+		if enough and longest <= work.tolerance and straightens(work, (from to until).map(at => at)) {
+			for at in from + 1 .. until { work.used[at] = no }
+			join_up(work, from, until)
+			kept.add(until)
+		} else {
+			keep_section(work, from, farthest, depth + 1, least, kept)
+			keep_section(work, farthest, until, depth + 1, least, kept)
+		}
+	}
+}
+# the point a ring starts at goes too, where its neighbours' chord passes near enough
+drop_seam(work: Simplifying, kept: list<int>) := {
+	corner = [kept[#kept - 2], kept[0], kept[1]]
+	if distance_to_edge(work.points[corner[1]], work.points[corner[0]], work.points[corner[2]]) <= work.tolerance and straightens(work, corner + [kept.last]) {
+		work.used[kept[0]] = no
+		work.used[kept.last] = no
+		join_up(work, corner[0], corner[2])
+		kept.pop()
+		kept[0] = kept.last
+	}
+}
+join_up(work: Simplifying, from: int, until: int) := {
+	work.after[from] = until
+	work.before[until] = from
+}
+/* whether the chain of points, given by their places, may become the chord from its first to its last: no point in use
+   lies between the two or on the chord, and no other line has that chord already. The chain's own points do not count, but a point elsewhere that touches the
+   chain does; where the chord ends, others may touch it. */
+straightens(work: Simplifying, chain: list<int>) as bool := {
+	closing = #chain == 4 and work.points[chain[1]] == work.points[chain[3]]
+	places = if closing then chain.take(3) else chain
+	corners = places.map(at => work.points[at])
+	a = corners[0]
+	b = corners.last
+	box = Box(corners.map(p => p[0]).min, corners.map(p => p[1]).min, corners.map(p => p[0]).max, corners.map(p => p[1]).max)
+	for at in found(work.tree, box) {
+		own = if closing then chain.contains(at) else at >= chain[0] and at <= chain.last
+		if work.used[at] and not own {
+			p = work.points[at]
+			if p == a or p == b {
+				other = if p == a then b else a
+				if work.points[work.before[at]] == other or work.points[work.after[at]] == other { return no }
+			} else if corners.contains(p) or on_edge(p, a, b) or surrounds(corners, p) { return no }
+		}
+	}
+	yes
+}
+on_edge(p: list<float>, a: list<float>, b: list<float>) as bool := {
+	turning(a[0], a[1], b[0], b[1], p[0], p[1]) == 0 and min(a[0], b[0]) <= p[0] and p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] and p[1] <= max(a[1], b[1])
+}
+/* whether the ring surrounds the point an odd number of times; on the ring itself either answer may come */
+surrounds(ring: list<list<float>>, p: list<float>) as bool := {
+	inside = no
+	before = ring.last
+	for corner in ring {
+		if crosses_ray(before, corner, p) { inside = not inside }
+		before = corner
+	}
+	inside
+}
+# whether the edge from a to b crosses the ray from the point to the right; an edge owns its lower end
+crosses_ray(a: list<float>, b: list<float>, p: list<float>) as bool := {
+	rises = b[1] > p[1]
+	rises != (a[1] > p[1]) and (turning(a[0], a[1], b[0], b[1], p[0], p[1]) > 0) == rises
+}
+# how far the point is from the nearest of the edge from a to b
+distance_to_edge(p: list<float>, a: list<float>, b: list<float>) as float := edge_distance(p[0], p[1], a[0], a[1], b[0], b[1])
+edge_distance(x: float, y: float, ax: float, ay: float, bx: float, by: float) as float := {
+	across = bx - ax
+	up = by - ay
+	square = across * across + up * up
+	share = if square == 0 then 0.0 else max(0.0, min(1.0, ((x - ax) * across + (y - ay) * up) / square))
+	off_x = ax + share * across - x
+	off_y = ay + share * up - y
+	sqrt(off_x * off_x + off_y * off_y)
+}

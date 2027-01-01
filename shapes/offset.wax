@@ -10,8 +10,8 @@ QUARTER := pi / 2
 # edges this many times as long as what the crossing takes of them are cut short at the crossing, which changes nothing else
 ROOMY := 4.0
 
-# without points that repeat the one before
-distinct(ring: list<list<float>>) as list<list<float>> := (0 .. #ring).filter(at => ring[at] != ring[(at - 1) % #ring]).map(at => ring[at])
+# without points that the next one repeats, a last one that repeats the first included
+distinct(ring: list<list<float>>) as list<list<float>> := (0 .. #ring).filter(at => ring[at] != ring[(at + 1) % #ring]).map(at => ring[at])
 # the circle around a point, clockwise from the right as shapely's, with so many edges to a quarter
 circle_ring(center: list<float>, radius: float, corners: int) as list<list<float>> := (0 .. 4 * corners).map(at => {
 	angle = at * QUARTER / corners

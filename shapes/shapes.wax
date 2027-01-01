@@ -8,6 +8,7 @@ use geometry
 use "arrangement.wax"
 use "box_tree.wax"
 use "offset.wax"
+use "simpler.wax"
 
 class Shape {}
 class Points extends Shape { points: list<list<float>> }
@@ -114,6 +115,98 @@ hull(points: list<list<float>>) as Shape := {
 	if #corners == 1 { return Points(corners) }
 	if #corners == 2 { return Lines([corners]) }
 	polygon(corners)
+}
+
+# --- every point moved ---------------------------------------------------------------------------------------------
+
+# the shape with every point moved by a function, as by a map projection
+transformed(a: Area, move: (list<float>) -> list<float>) as Area := with_rings(a, ring => ring.map(move))
+transformed(shape: Points, move: (list<float>) -> list<float>) as Points := Points(shape.points.map(move))
+transformed(shape: Lines, move: (list<float>) -> list<float>) as Lines := Lines(shape.lines.map(line => line.map(move)))
+# the area with every ring changed by a function
+with_rings(a: Area, change: (list<list<float>>) -> list<list<float>>) as Area := Area(a.polygons.map(polygon => Polygon(change(polygon.border), polygon.holes.map(change))))
+
+/* every point moved to the nearest multiple of the width, by itself: points that fall together become one, and a
+   ring left with fewer than three goes. The result may touch itself; `union(areas, grid: width)` keeps it valid. */
+on_grid(a: Area, width: float) as Area := {
+	moved = with_rings(a, ring => distinct(ring.map(point => rounded_to(point, width))))
+	Area(moved.polygons.filter(polygon => #polygon.border > 2).map(polygon => Polygon(polygon.border, polygon.holes.filter(hole => #hole > 2))))
+}
+rounded_to(point: list<float>, width: float) as list<float> := if width < 1 then point.map(x => round(x * round(1 / width)) / round(1 / width)) else point.map(x => round(x / width) * width)
+
+# the shape with points added along its lines, evenly between two of them, so no step is longer than this
+segmentize(a: Area, longest: float) as Area := with_rings(a, ring => distinct(stepped(ring + [ring[0]], longest)))
+segmentize(shape: Lines, longest: float) as Lines := Lines(shape.lines.map(line => stepped(line, longest)))
+stepped(line: list<list<float>>, longest: float) as list<list<float>> := {
+	if longest <= 0 { raise "shapes: steps of ${longest} never arrive" }
+	(1 .. #line).flat_map(at => {
+		a = line[at - 1]
+		b = line[at]
+		steps = ceil(geo_distance(a, b) / longest) as int
+		(0 .. steps).map(step => [a[0] + (b[0] - a[0]) * step / steps, a[1] + (b[1] - a[1]) * step / steps])
+	}) + [line.last]
+}
+/* the shape with fewer points, its lines no farther than the tolerance from where they were, still crossing nothing
+   they did not cross; a ring keeps at least three points */
+simplify(a: Area, tolerance: float) as Area := {
+	simpler = simplified(lines_of(a), tolerance).map(ring => ring.take(#ring - 1))
+	polygons: list<Polygon> = []
+	first = 0
+	for polygon in a.polygons {
+		past = first + 1 + #polygon.holes
+		polygons.add(Polygon(simpler[first], simpler[first + 1 .. past]))
+		first = past
+	}
+	Area(polygons)
+}
+simplify(shape: Lines, tolerance: float) as Lines := Lines(simplified(shape.lines, tolerance))
+
+# --- points and areas ----------------------------------------------------------------------------------------------
+
+# whether the point lies in the area, its border counting as inside
+contains(a: Area, point: list<float>) as bool := a.polygons.any(polygon => polygon_holds(polygon, point)) or border_distance(a, point) == 0
+polygon_holds(polygon: Polygon, point: list<float>) as bool := surrounds(polygon.border, point) and not polygon.holes.any(hole => surrounds(hole, point))
+# how far the point is from the area, 0 inside it
+distance(a: Area, point: list<float>) as float := {
+	if empty(a) { raise "shapes: an empty area is at no distance" }
+	if a.polygons.any(polygon => polygon_holds(polygon, point)) then 0.0 else border_distance(a, point)
+}
+border_distance(a: Area, point: list<float>) as float := {
+	nearest = FAR_REACH
+	for ring in rings(a) {
+		before = ring.last
+		for corner in ring {
+			nearest = min(nearest, distance_to_edge(point, before, corner))
+			before = corner
+		}
+	}
+	nearest
+}
+
+/* Areas ready to be asked many times which of them are near a point: a search tree over their boxes, and for each
+   area one over its edges, each edge as [from, to]. */
+class Border { tree: BoxTree, edges: list<list<list<float>>> }
+class AreaIndex { tree: BoxTree, borders: list<Border>, places: list<int> }
+index_of_areas(areas: list<Area>) as AreaIndex := {
+	places = (0 .. #areas).filter(at => not empty(areas[at]))
+	AreaIndex(box_tree(places.map(at => bounds(areas[at]))), places.map(at => indexed_border(areas[at])), places)
+}
+indexed_border(a: Area) as Border := {
+	edges = rings(a).flat_map(ring => edges(ring))
+	Border(box_tree(edges.map(edge => box_around(edge)), in_order: yes), edges)
+}
+# the places, from 0, of the areas that hold the point or are within the distance of it
+near(index: AreaIndex, point: list<float>, distance: float = 0) as list<int> := {
+	around = widened(Box(point[0], point[1], point[0], point[1]), distance)
+	found(index.tree, around).filter(at => is_near(index.borders[at], point, around, distance)).map(at => index.places[at]).sorted
+}
+is_near(border: Border, point: list<float>, around: Box, distance: float) as bool := {
+	found(border.tree, around).any(at => distance_to_edge(point, border.edges[at][0], border.edges[at][1]) <= distance) or holds(border, point)
+}
+# whether the border surrounds the point: a ray to the right crosses it an odd number of times
+holds(border: Border, point: list<float>) as bool := {
+	crossed = found(border.tree, point[0], point[1], border.tree.nodes.last.right, point[1]).filter(at => crosses_ray(border.edges[at][0], border.edges[at][1], point))
+	#crossed % 2 == 1
 }
 
 # --- overlays ------------------------------------------------------------------------------------------------------
@@ -235,3 +328,42 @@ grown(parts: list<list<list<list<float>>>>) as Area := {
 	grid = grid_for(parts.flatten.flatten, 0)
 	dissolved(parts.map(rings => rings.flat_map(ring => ring_segments(ring, grid, 1, 0))), grid, plane => plane)
 }
+
+# --- GeoJSON -------------------------------------------------------------------------------------------------------
+
+/* the shape of a GeoJSON geometry (RFC 7946) as `json.parse_json` reads it; of a Feature its geometry, and of a
+   collection all its shapes */
+from_geojson(value: any) as Shape := {
+	kind = value.type as text
+	if kind == "Polygon" { return Area([polygon_from(value.coordinates)]) }
+	if kind == "MultiPolygon" { return Area((value.coordinates as list<any>).map(polygon_from)) }
+	if kind == "Point" { return Points([point_from(value.coordinates)]) }
+	if kind == "MultiPoint" { return Points(points_from(value.coordinates)) }
+	if kind == "LineString" { return Lines([points_from(value.coordinates)]) }
+	if kind == "MultiLineString" { return Lines((value.coordinates as list<any>).map(points_from)) }
+	if kind == "GeometryCollection" { return Shapes((value.geometries as list<any>).map(from_geojson)) }
+	if kind == "Feature" { return from_geojson(value.geometry) }
+	if kind == "FeatureCollection" { return Shapes((value.features as list<any>).map(from_geojson)) }
+	raise "shapes: ${kind} is no GeoJSON geometry"
+}
+# the polygons of a shape as one area, its points and lines left out; each polygon as it is
+only_area(shape: Shape) as Area := Area()
+only_area(a: Area) as Area := a
+only_area(s: Shapes) as Area := Area(s.shapes.flat_map(part => only_area(part).polygons))
+point_from(value: any) as list<float> := (value as list<any>).take(2).map(x => float(x))
+points_from(value: any) as list<list<float>> := (value as list<any>).map(point_from)
+polygon_from(value: any) as Polygon := {
+	rings = (value as list<any>).map(ring => opened(points_from(ring)))
+	Polygon(rings[0], rings.drop(1))
+}
+# a closed ring without its last point
+opened(ring: list<list<float>>) as list<list<float>> := if #ring > 1 and ring[0] == ring.last then ring.take(#ring - 1) else ring
+# the shape as a GeoJSON geometry, a map that `.json` writes; its rings are closed, borders run counter-clockwise
+geojson(a: Area) as map<text, any> := {
+	polygons = a.polygons.map(polygon => oriented_rings(polygon).map(ring => ring + [ring[0]]))
+	if #polygons == 1 then {type: "Polygon", coordinates: polygons[0]} else {type: "MultiPolygon", coordinates: polygons}
+}
+geojson(shape: Points) as map<text, any> := if #shape.points == 1 then {type: "Point", coordinates: shape.points[0]} else {type: "MultiPoint", coordinates: shape.points}
+geojson(shape: Lines) as map<text, any> := if #shape.lines == 1 then {type: "LineString", coordinates: shape.lines[0]} else {type: "MultiLineString", coordinates: shape.lines}
+geojson(s: Shapes) as map<text, any> := {type: "GeometryCollection", geometries: s.shapes.map(part => geojson(part))}
+geojson(shape: Shape) as map<text, any> := raise "shapes: this shape has no GeoJSON form"
