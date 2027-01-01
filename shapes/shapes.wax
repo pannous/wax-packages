@@ -7,6 +7,7 @@ use fast
 use geometry
 use "arrangement.wax"
 use "box_tree.wax"
+use "cells.wax"
 use "offset.wax"
 use "simpler.wax"
 
@@ -92,7 +93,8 @@ points_of(a: Area) as list<list<float>> := rings(a).flatten
 points_of(s: Shapes) as list<list<float>> := s.shapes.flat_map(part => points_of(part))
 points_of(shape: Shape) as list<list<float>> := []
 
-# the box around a shape
+# a box from its four sides, and the box around a shape
+box(left: float, bottom: float, right: float, top: float) as Box := Box(left, bottom, right, top)
 bounds(shape: Shape) as Box := box_around(points_of(shape))
 box_around(points: list<list<float>>) as Box := {
 	if points is empty { raise "shapes: an empty shape has no bounds" }
@@ -208,6 +210,13 @@ holds(border: Border, point: list<float>) as bool := {
 	crossed = found(border.tree, point[0], point[1], border.tree.nodes.last.right, point[1]).filter(at => crosses_ray(border.edges[at][0], border.edges[at][1], point))
 	#crossed % 2 == 1
 }
+
+# --- cells ---------------------------------------------------------------------------------------------------------
+
+/* the Voronoi cells of the points within the box, in the order of the points: where each is the nearest. Points at the
+   same place get the same cell, and one outside the box may get an empty one. */
+voronoi(points: list<list<float>>, around: Box) as list<Area> := cells(points, around).map(ring => ring_area(distinct(ring)))
+ring_area(ring: list<list<float>>) as Area := if #ring < 3 then Area() else polygon(ring)
 
 # --- overlays ------------------------------------------------------------------------------------------------------
 
