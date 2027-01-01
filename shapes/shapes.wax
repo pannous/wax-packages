@@ -1,0 +1,203 @@
+/* shapes: areas with holes, and what is asked of them: union, intersection and difference, buffers, Voronoi cells,
+   simpler borders, distances, and which areas are near a point (README.md).
+   A point is [x, y], as in the standard module geometry; a ring is a list of points, the first not repeated at its
+   end. An area's border runs counter-clockwise and its holes clockwise where this module makes them; given ones may
+   run either way. The polygons of an area do not overlap: `union` makes one area of areas that do. */
+use fast
+use geometry
+use "arrangement.wax"
+use "box_tree.wax"
+
+class Shape {}
+class Points extends Shape { points: list<list<float>> }
+class Lines extends Shape { lines: list<list<list<float>>> }
+class Polygon { border: list<list<float>>, holes: list<list<list<float>>> = [] }
+class Area extends Shape { polygons: list<Polygon> = [] }
+class Shapes extends Shape { shapes: list<Shape> }
+
+polygon(border: list<list<float>>, holes: list<list<list<float>>> = []) as Area := Area([Polygon(border, holes)])
+empty(a: Area) as bool := a.polygons is empty
+# an area of several polygons as areas of one
+parts(a: Area) as list<Area> := a.polygons.map(polygon => Area([polygon]))
+rings(polygon: Polygon) as list<list<list<float>>> := [polygon.border] + polygon.holes
+rings(a: Area) as list<list<list<float>>> := a.polygons.flat_map(polygon => rings(polygon))
+
+# --- measures ------------------------------------------------------------------------------------------------------
+
+/* twice a ring's area and its centroid's weights, seen from its first point, so a small ring far out keeps its digits;
+   positive when the ring runs counter-clockwise */
+class Moments { double_area: float, x: float, y: float }
+moments(ring: list<list<float>>) as Moments := {
+	double_area: float = 0.0
+	x: float = 0.0
+	y: float = 0.0
+	if #ring < 3 { return Moments(0.0, 0.0, 0.0) }
+	origin_x = ring[0][0]
+	origin_y = ring[0][1]
+	ax = ring[1][0] - origin_x
+	ay = ring[1][1] - origin_y
+	for at in 2 .. #ring {
+		bx = ring[at][0] - origin_x
+		by = ring[at][1] - origin_y
+		double = ax * by - ay * bx
+		double_area += double
+		x += double * (ax + bx)
+		y += double * (ay + by)
+		ax = bx
+		ay = by
+	}
+	Moments(double_area, x / 3 + double_area * origin_x, y / 3 + double_area * origin_y)
+}
+# the polygon's moments, its holes taken away whichever way the rings run
+moments(polygon: Polygon) as Moments := {
+	border = upright(moments(polygon.border))
+	holes = polygon.holes.map(hole => upright(moments(hole)))
+	Moments(border.double_area - holes.map(h => h.double_area).sum, border.x - holes.map(h => h.x).sum, border.y - holes.map(h => h.y).sum)
+}
+upright(m: Moments) as Moments := if m.double_area < 0 then Moments(-m.double_area, -m.x, -m.y) else m
+
+area(shape: Shape) as float := 0.0
+area(a: Area) as float := a.polygons.map(polygon => moments(polygon).double_area).sum / 2
+area(s: Shapes) as float := s.shapes.map(part => area(part)).sum
+# the length of all lines, of an area its borders'
+length(shape: Shape) as float := lines_of(shape).map(line => line_length(line)).sum
+line_length(line: list<list<float>>) as float := (1 .. #line).map(at => geo_distance(line[at - 1], line[at])).sum
+
+/* the center of weight: of an area its surface's, of lines their length's, of points their mean */
+centroid(a: Area) as list<float> := {
+	weights = a.polygons.map(polygon => moments(polygon))
+	whole = weights.map(m => m.double_area).sum
+	if whole == 0 { raise "shapes: an area of size 0 has no centroid" }
+	[weights.map(m => m.x).sum / whole, weights.map(m => m.y).sum / whole]
+}
+centroid(shape: Points) as list<float> := [mean(shape.points.map(p => p[0])), mean(shape.points.map(p => p[1]))]
+centroid(shape: Lines) as list<float> := {
+	steps = shape.lines.flat_map(line => (1 .. #line).map(at => [line[at - 1], line[at]]))
+	lengths = steps.map(step => geo_distance(step[0], step[1]))
+	[0, 1].map(axis => (0 .. #steps).map(at => lengths[at] * (steps[at][0][axis] + steps[at][1][axis])).sum / (2 * lengths.sum))
+}
+
+# the lines of a shape, an area's rings closed by their first point
+lines_of(shape: Shape) as list<list<list<float>>> := []
+lines_of(shape: Lines) as list<list<list<float>>> := shape.lines
+lines_of(a: Area) as list<list<list<float>>> := rings(a).map(ring => ring + [ring[0]])
+lines_of(s: Shapes) as list<list<list<float>>> := s.shapes.flat_map(part => lines_of(part))
+border(a: Area) as Lines := Lines(lines_of(a))
+# every point of a shape, a ring's first one once
+points_of(shape: Points) as list<list<float>> := shape.points
+points_of(shape: Lines) as list<list<float>> := shape.lines.flatten
+points_of(a: Area) as list<list<float>> := rings(a).flatten
+points_of(s: Shapes) as list<list<float>> := s.shapes.flat_map(part => points_of(part))
+points_of(shape: Shape) as list<list<float>> := []
+
+# the box around a shape
+bounds(shape: Shape) as Box := box_around(points_of(shape))
+box_around(points: list<list<float>>) as Box := {
+	if points is empty { raise "shapes: an empty shape has no bounds" }
+	box = Box(points[0][0], points[0][1], points[0][0], points[0][1])
+	for point in points {
+		box.left = min(box.left, point[0])
+		box.bottom = min(box.bottom, point[1])
+		box.right = max(box.right, point[0])
+		box.top = max(box.top, point[1])
+	}
+	box
+}
+# a box as an area
+area_of(box: Box) as Area := polygon([[box.left, box.bottom], [box.right, box.bottom], [box.right, box.top], [box.left, box.top]])
+
+/* the smallest convex shape around the points: an area, and where they lie in one line that line, or the point if they
+   are one */
+hull(points: list<list<float>>) as Shape := {
+	corners = convex_hull(points)
+	if #corners == 1 { return Points(corners) }
+	if #corners == 2 { return Lines([corners]) }
+	polygon(corners)
+}
+
+# --- overlays ------------------------------------------------------------------------------------------------------
+
+# coordinates on the grid stay whole numbers below 2^46, with room for exact sums and half steps
+REACH := 70368744177664.0
+# the grid as steps per unit: a power of ten for the finest one that fits, so a point with few digits keeps them
+steps_per_unit(points: list<list<float>>, grid: float) as float := {
+	reach: float = 0.0
+	for point in points { reach = max(reach, max(abs(point[0]), abs(point[1]))) }
+	if grid > 0 {
+		steps = if grid < 1 then round(1 / grid) else 1 / grid
+		if reach * steps > REACH { raise "shapes: a grid of ${grid} is too fine for coordinates up to ${reach}" }
+		return steps
+	}
+	if reach == 0 { return 1.0 }
+	digits = floor(log(REACH / reach, 10)) as int
+	if digits >= 0 then float(10 ^ digits) else 1 / float(10 ^ -digits)
+}
+# the ring's segments on the grid, its inside on their left unless it is a hole's
+ring_segments(ring: list<list<float>>, steps: float, hole: bool, first: int, second: int) as list<Segment> := {
+	xs = ring.map(point => round(point[0] * steps))
+	ys = ring.map(point => round(point[1] * steps))
+	sign = if moments(ring).double_area < 0 != hole then -1 else 1
+	(0 .. #ring).map(at => {
+		next = if at + 1 == #ring then 0 else at + 1
+		Segment(xs[at], ys[at], xs[next], ys[next], sign * first, sign * second)
+	})
+}
+segments(polygons: list<Polygon>, steps: float, first: int, second: int) as list<Segment> := polygons.flat_map(polygon => {
+	ring_segments(polygon.border, steps, no, first, second) + polygon.holes.flat_map(hole => ring_segments(hole, steps, yes, first, second))
+})
+# what the arrangement holds inside, back from the grid
+area_within(plane: Arrangement, steps: float, inside: (int, int) -> bool) as Area := {
+	Area(patches(plane, inside).map(patch => {
+		rings = patch.map(ring => ring.map(node => [plane.xs[node] / steps, plane.ys[node] / steps]))
+		Polygon(rings[0], rings.drop(1))
+	}))
+}
+# a border that runs around nothing but outside tells an area that crosses itself
+checked(plane: Arrangement) as Arrangement := {
+	if plane.first.any(cover => cover < 0) or plane.second.any(cover => cover < 0) { raise "shapes: an area crosses itself; `repaired(area)` makes it a valid one" }
+	plane
+}
+overlay(a: list<Polygon>, b: list<Polygon>, grid: float, inside: (int, int) -> bool) as Area := {
+	steps = steps_per_unit(points_of(Area(a + b)), grid)
+	area_within(checked(arrangement(segments(a, steps, 1, 0) + segments(b, steps, 0, 1))), steps, inside)
+}
+polygons_near(a: Area, box: Box) as list<Polygon> := a.polygons.filter(polygon => touching(box_around(polygon.border), box))
+
+/* `grid` moves every point of the result to a multiple of it; 0 takes the finest grid, a power of ten about 10^-13
+   of the largest coordinate */
+intersection(a: Area, b: Area, grid: float = 0) as Area := {
+	if empty(a) or empty(b) { return Area() }
+	overlay(polygons_near(a, bounds(b)), polygons_near(b, bounds(a)), grid, (first, second) => first > 0 and second > 0)
+}
+difference(a: Area, b: Area, grid: float = 0) as Area := {
+	if empty(a) { return a }
+	overlay(a.polygons, polygons_near(b, bounds(a)), grid, (first, second) => first > 0 and second <= 0)
+}
+symmetric_difference(a: Area, b: Area, grid: float = 0) as Area := overlay(a.polygons, b.polygons, grid, (first, second) => first > 0 != second > 0)
+union(a: Area, b: Area, grid: float = 0) as Area := union([a, b], grid)
+union(areas: list<Area>, grid: float = 0) as Area := {
+	steps = steps_per_unit(areas.flat_map(a => points_of(a)), grid)
+	dissolved(areas.filter(a => not empty(a)).map(a => segments(a.polygons, steps, 1, 0)), steps)
+}
+
+# so many neighbours are joined at once, then so many of the joined: borders deep inside go early
+JOINED_AT_ONCE := 16
+covered(first: int, second: int) as bool := first > 0
+# one area from the borders of many, given as segments on the grid
+dissolved(borders: list<list<Segment>>, steps: float) as Area := {
+	if borders is empty { Area() }
+	else if #borders > JOINED_AT_ONCE { dissolved(joined(borders), steps) }
+	else { area_within(checked(arrangement(borders.flatten)), steps, covered) }
+}
+joined(borders: list<list<Segment>>) as list<list<Segment>> := {
+	order = neighbourly(box_tree(borders.map(segments => box_of(segments))))
+	order.chunk(JOINED_AT_ONCE).map(group => border_segments(checked(arrangement(group.flat_map(at => borders[at]))), covered))
+}
+box_of(segments: list<Segment>) as Box := segments.fold(Box(segments[0].ax, segments[0].ay, segments[0].ax, segments[0].ay), (box, s) => Box(min(box.left, s.ax), min(box.bottom, s.ay), max(box.right, s.ax), max(box.top, s.ay)))
+
+/* a valid area from one that crosses or overlaps itself: inside is what its rings surround an odd number of times, so
+   a figure of eight becomes two polygons and a part covered twice a hole */
+repaired(a: Area, grid: float = 0) as Area := {
+	steps = steps_per_unit(points_of(a), grid)
+	area_within(arrangement(segments(a.polygons, steps, 1, 0)), steps, (first, second) => first % 2 == 1)
+}

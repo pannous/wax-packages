@@ -1,0 +1,36 @@
+/* Which way three points turn, exactly. Floats round products, and a wrong sign there is what breaks overlays; the
+   rounding error of a product is itself a float (T. J. Dekker, 1971), so where the sign is in doubt it is added back.
+   Exact for whole coordinates up to 2^50, which is what arrangement.wax works on. */
+use fast
+
+# a difference of products this small against them may owe its sign to rounding
+DOUBTFUL := 0.0000000000000005
+# 2^27 + 1 cuts a float into two halves whose products are exact
+SPLITTER := 134217729.0
+
+# what a * b lost when it was rounded to `product`
+lost(a: float, b: float, product: float) as float := {
+	a_high = SPLITTER * a - (SPLITTER * a - a)
+	b_high = SPLITTER * b - (SPLITTER * b - b)
+	a_low = a - a_high
+	b_low = b - b_high
+	((a_high * b_high - product) + a_high * b_low + a_low * b_high) + a_low * b_low
+}
+# a * b - c * d with both rounding errors added back
+precise_difference(a: float, b: float, c: float, d: float) as float := {
+	left = a * b
+	right = c * d
+	(left - right) + (lost(a, b, left) - lost(c, d, right))
+}
+# twice the area of the triangle a b c: positive when it turns counter-clockwise, 0 when the points lie in one line
+turning(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) as float := {
+	left = (bx - ax) * (cy - ay)
+	right = (by - ay) * (cx - ax)
+	difference = left - right
+	if abs(difference) >= DOUBTFUL * (abs(left) + abs(right)) then difference
+	else precise_difference(bx - ax, cy - ay, by - ay, cx - ax)
+}
+# the same, its size precise too, not its sign alone
+precise_turning(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) as float := {
+	precise_difference(bx - ax, cy - ay, by - ay, cx - ax)
+}

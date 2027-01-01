@@ -1,0 +1,79 @@
+/* A packed search tree over boxes: which of many boxes touch a box? Neighbours are packed eight to a node, in strips
+   from left to right and in each strip upwards (Leutenegger, Lopez and Edgington, "STR: a simple and efficient
+   algorithm for R-tree packing", 1997). */
+use fast
+
+BRANCHES := 8
+
+class Box { left: float, bottom: float, right: float, top: float }
+# a leaf holds the place of its box in the list given, a branch the place of its first child; only a branch has children
+class TreeNode { left: float, bottom: float, right: float, top: float, first: int, children: int }
+# the leaves come first, the root last
+class BoxTree { nodes: list<TreeNode> = [], leaves: int = 0 }
+
+touching(a: Box, b: Box) as bool := a.left <= b.right and b.left <= a.right and a.bottom <= b.top and b.bottom <= a.top
+# the box grown by a margin on every side
+widened(box: Box, margin: float) as Box := Box(box.left - margin, box.bottom - margin, box.right + margin, box.top + margin)
+around_both(a: Box, b: Box) as Box := Box(min(a.left, b.left), min(a.bottom, b.bottom), max(a.right, b.right), max(a.top, b.top))
+
+# near ones side by side: strips from left to right, each strip upwards
+packed(nodes: list<TreeNode>) as list<TreeNode> := {
+	if #nodes <= BRANCHES { return nodes }
+	strips = ceil(sqrt(#nodes / BRANCHES)) as int
+	strip_size = BRANCHES * (#nodes ÷ (strips * BRANCHES) + 1)
+	across = nodes.sorted(before: (a, b) => a.left + a.right < b.left + b.right)
+	across.chunk(strip_size).flat_map(strip => strip.sorted(before: (a, b) => a.bottom + a.top < b.bottom + b.top))
+}
+# one node around the nodes from place `first` on
+parent(nodes: list<TreeNode>, first: int, past: int) as TreeNode := {
+	left = nodes[first].left
+	bottom = nodes[first].bottom
+	right = nodes[first].right
+	top = nodes[first].top
+	for at in first + 1 .. past {
+		node = nodes[at]
+		left = min(left, node.left)
+		bottom = min(bottom, node.bottom)
+		right = max(right, node.right)
+		top = max(top, node.top)
+	}
+	TreeNode(left, bottom, right, top, first, past - first)
+}
+/* the tree over the boxes; `in_order` says that boxes listed side by side already lie near one another, as the edges
+   of a border do, so the leaves need no sorting */
+box_tree(boxes: list<Box>, in_order: bool = no) as BoxTree := {
+	leaves = (0 .. #boxes).map(at => TreeNode(boxes[at].left, boxes[at].bottom, boxes[at].right, boxes[at].top, at, 0))
+	nodes = if in_order then leaves else packed(leaves)
+	start = 0
+	while #nodes - start > 1 {
+		level_end = #nodes
+		level: list<TreeNode> = []
+		first = start
+		while first < level_end {
+			past = min(first + BRANCHES, level_end)
+			level.add(parent(nodes, first, past))
+			first = past
+		}
+		nodes.extend(packed(level))
+		start = level_end
+	}
+	BoxTree(nodes, #boxes)
+}
+# the places of the boxes that touch the box
+found(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<int> := {
+	places: list<int> = []
+	if tree.leaves == 0 { return places }
+	nodes = tree.nodes
+	waiting = [#nodes - 1]
+	while #waiting > 0 {
+		node = nodes[waiting.pop()]
+		if node.left <= right and node.right >= left and node.bottom <= top and node.top >= bottom {
+			if node.children == 0 { places.add(node.first) }
+			else { for child in node.first .. node.first + node.children { waiting.add(child) } }
+		}
+	}
+	places
+}
+found(tree: BoxTree, box: Box) as list<int> := found(tree, box.left, box.bottom, box.right, box.top)
+# the places of the boxes, near ones side by side
+neighbourly(tree: BoxTree) as list<int> := tree.nodes.take(tree.leaves).map(leaf => leaf.first)
