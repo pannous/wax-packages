@@ -30,16 +30,20 @@ An area that crosses itself is refused with an error; `repaired(area)` makes a v
 surround an odd number of times). Polygons of one area must not overlap: `union` of `parts` joins them.  
 
 Results were compared with [shapely](https://github.com/shapely/shapely) 2 on thousands of plain, touching, thin and  
-random areas: overlays differ by less than 10^-8 of the area. Times of shapely and of this package, best of five:  
+random areas: overlays differ by less than 10^-8 of the area. Best times of shapely and of this package, in a program  
+built with `wax build` (run without building, `wax program.wax` takes two to five times as long):  
 
 | work | shapely | shapes |  
 |---|---|---|  
-| 669 unions of two areas | 45 ms | 227 ms |  
-| 7648 cells joined to 89 areas | 207 ms | 117 ms |  
-| union of 300 round areas | 9 ms | 114 ms |  
-| 89 ragged areas, each buffered by about its width | 61 ms | 29 ms |  
-| 1338 areas with few, far corners, buffered by 2 | 226 ms | 1485 ms |  
-| Voronoi cells of 10000 points | 30 ms | 152 ms |  
+| 667 unions of two areas | 42 ms | 76 ms |  
+| 7139 cells joined to 89 areas | 207 ms | 46 ms |  
+| union of 300 round areas | 9 ms | 40 ms |  
+| 89 ragged areas, each buffered by about its width | 52 ms | 8 ms |  
+| 1334 areas with few, far corners, buffered by 2 | 199 ms | 504 ms |  
+| the same, buffered by 0.05 | 49 ms | 208 ms |  
+| the same, simplified | 19 ms | 19 ms |  
+| which of 50 areas are near each of 20000 points | 41 ms | 46 ms |  
+| Voronoi cells of 10000 points | 17 ms | 60 ms |  
 
 A notch whose mouth is narrower than half an edge of a buffer's arcs is bridged, which moves the border out by less than  
 1 % of the distance with 3 corners to a quarter circle and 0.03 % with 16.  
