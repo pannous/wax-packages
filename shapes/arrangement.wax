@@ -15,6 +15,8 @@ use "box_tree.wax"
 
 # the half width of a grid point's square
 HALF := 0.5
+# a line this much farther from a grid point than its square reaches is clear of it, whatever rounding does
+CLEAR := 0.6
 # rounding an intersection can, rarely, leave a crossing behind: the pieces are then cut again, at most so often
 CUTTING_ROUNDS := 8
 UNCUT := -1
@@ -32,8 +34,9 @@ square_around(s: Segment) as Box := Box(min(s.ax, s.bx) - HALF, min(s.ay, s.by) 
    meet and the square's corners do not all lie on one side of the segment */
 passes(s: Segment, x: float, y: float) as bool := {
 	if min(s.ax, s.bx) > x or max(s.ax, s.bx) < x or min(s.ay, s.by) > y or max(s.ay, s.by) < y { return no }
+	if abs(side(s, x, y)) > CLEAR * (abs(s.bx - s.ax) + abs(s.by - s.ay)) { return no }
 	lower_left = side(s, x - HALF, y - HALF)
-	lower_left == 0 or [side(s, x + HALF, y - HALF), side(s, x - HALF, y + HALF), side(s, x + HALF, y + HALF)].any(corner => opposite(lower_left, corner))
+	lower_left == 0 or opposite(lower_left, side(s, x + HALF, y - HALF)) or opposite(lower_left, side(s, x - HALF, y + HALF)) or opposite(lower_left, side(s, x + HALF, y + HALF))
 }
 # on which side of the segment the point lies: positive on its left
 side(s: Segment, x: float, y: float) as float := turning(s.ax, s.ay, s.bx, s.by, x, y)
@@ -55,11 +58,13 @@ cut_where_passed(cutting: Cutting, at: int, x: float, y: float) := {
 cut_both(cutting: Cutting, one: int, other: int) := {
 	s = cutting.segments[one]
 	t = cutting.segments[other]
-	cut_where_passed(cutting, one, t.ax, t.ay)
-	cut_where_passed(cutting, one, t.bx, t.by)
-	cut_where_passed(cutting, other, s.ax, s.ay)
-	cut_where_passed(cutting, other, s.bx, s.by)
-	if opposite(side(s, t.ax, t.ay), side(s, t.bx, t.by)) and opposite(side(t, s.ax, s.ay), side(t, s.bx, s.by)) {
+	start_met = s.ax == t.ax and s.ay == t.ay or s.ax == t.bx and s.ay == t.by
+	end_met = s.bx == t.ax and s.by == t.ay or s.bx == t.bx and s.by == t.by
+	if not start_met { cut_where_passed(cutting, other, s.ax, s.ay) }
+	if not end_met { cut_where_passed(cutting, other, s.bx, s.by) }
+	if not (t.ax == s.ax and t.ay == s.ay or t.ax == s.bx and t.ay == s.by) { cut_where_passed(cutting, one, t.ax, t.ay) }
+	if not (t.bx == s.ax and t.by == s.ay or t.bx == s.bx and t.by == s.by) { cut_where_passed(cutting, one, t.bx, t.by) }
+	if not start_met and not end_met and opposite(side(s, t.ax, t.ay), side(s, t.bx, t.by)) and opposite(side(t, s.ax, s.ay), side(t, s.bx, s.by)) {
 		from_start = precise_turning(t.ax, t.ay, t.bx, t.by, s.ax, s.ay)
 		from_end = precise_turning(t.ax, t.ay, t.bx, t.by, s.bx, s.by)
 		share = from_start / (from_start - from_end)
@@ -94,11 +99,7 @@ add_pieces(pieces: list<Segment>, cutting: Cutting, at: int) := {
 cut_up(segments: list<Segment>) as list<Segment> := {
 	tree = box_tree(segments.map(square_around), in_order: yes)
 	cutting = Cutting(segments, [], segments.map(s => UNCUT), [])
-	for leaf in tree.nodes.take(tree.leaves) {
-		for other in found(tree, leaf.left, leaf.bottom, leaf.right, leaf.top) {
-			if other > leaf.first { cut_both(cutting, leaf.first, other) }
-		}
-	}
+	each_meeting_pair(tree, (one, other) => cut_both(cutting, one, other))
 	for crossing in cutting.crossings {
 		x = crossing[0]
 		y = crossing[1]

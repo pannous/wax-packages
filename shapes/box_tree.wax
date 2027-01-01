@@ -59,21 +59,40 @@ box_tree(boxes: list<Box>, in_order: bool = no) as BoxTree := {
 	}
 	BoxTree(nodes, #boxes)
 }
-# the places of the boxes that touch the box
-found(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<int> := {
-	places: list<int> = []
-	if tree.leaves == 0 { return places }
+meets(node: TreeNode, left: float, bottom: float, right: float, top: float) as bool := node.left <= right and node.right >= left and node.bottom <= top and node.top >= bottom
+# the leaves that touch the box
+leaves_in(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<TreeNode> := {
+	leaves: list<TreeNode> = []
+	if tree.leaves == 0 { return leaves }
 	nodes = tree.nodes
 	waiting = [#nodes - 1]
 	while #waiting > 0 {
 		node = nodes[waiting.pop()]
-		if node.left <= right and node.right >= left and node.bottom <= top and node.top >= bottom {
-			if node.children == 0 { places.add(node.first) }
-			else { for child in node.first .. node.first + node.children { waiting.add(child) } }
+		if node.children == 0 { if meets(node, left, bottom, right, top) { leaves.add(node) } }
+		else {
+			for child in node.first .. node.first + node.children {
+				if meets(nodes[child], left, bottom, right, top) { if child < tree.leaves { leaves.add(nodes[child]) } else { waiting.add(child) } }
+			}
 		}
 	}
-	places
+	leaves
 }
+# the places of the boxes that touch the box
+found(tree: BoxTree, left: float, bottom: float, right: float, top: float) as list<int> := leaves_in(tree, left, bottom, right, top).map(leaf => leaf.first)
 found(tree: BoxTree, box: Box) as list<int> := found(tree, box.left, box.bottom, box.right, box.top)
 # the places of the boxes, near ones side by side
 neighbourly(tree: BoxTree) as list<int> := tree.nodes.take(tree.leaves).map(leaf => leaf.first)
+# the places of every two boxes that touch, each pair once: leaves side by side look for their partners together
+each_meeting_pair(tree: BoxTree, visit: (int, int) -> ø) := {
+	nodes = tree.nodes
+	for at in tree.leaves .. tree.leaves + (tree.leaves + BRANCHES - 1) ÷ BRANCHES {
+		if at < #nodes {
+			group = nodes[at]
+			partners = leaves_in(tree, group.left, group.bottom, group.right, group.top)
+			for child in group.first .. group.first + group.children {
+				leaf = nodes[child]
+				for partner in partners { if partner.first > leaf.first and meets(partner, leaf.left, leaf.bottom, leaf.right, leaf.top) { visit(leaf.first, partner.first) } }
+			}
+		}
+	}
+}
