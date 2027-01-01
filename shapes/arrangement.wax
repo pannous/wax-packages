@@ -20,6 +20,8 @@ CLEAR := 0.6
 # rounding an intersection can, rarely, leave a crossing behind: the pieces are then cut again, at most so often
 CUTTING_ROUNDS := 8
 NONE := -1
+# no way is covered so often: its cover is not known yet
+UNKNOWN := -1000000000
 
 /* A piece of border from a to b. Crossing it from its right to its left, the cover of the first operand grows by
    `first`, that of the second by `second`: both 0 or 1 for a border that keeps its area on the left. */
@@ -150,8 +152,10 @@ edges_of(pieces: list<Segment>) as Arrangement := {
 	places = Places(fill(4 * #pieces + 1, NONE), [], [])
 	slots = fill(2 * #pieces + 1, NONE)
 	plane = Arrangement()
+	b = NONE
 	for piece in pieces {
-		a = place(places, piece.ax, piece.ay)
+		# along a ring a piece starts where the one before it ended
+		a = if b != NONE and places.xs[b] == piece.ax and places.ys[b] == piece.ay then b else place(places, piece.ax, piece.ay)
 		b = place(places, piece.bx, piece.by)
 		slot = (min(a, b) * HASH_PRIMES[0] + max(a, b)) % #slots
 		while slots[slot] != NONE and not joins(plane, slots[slot], a, b) { slot = (slot + 1) % #slots }
@@ -307,7 +311,7 @@ cover(plane: Arrangement, way: int, first: int, second: int) := {
 }
 /* the cover of one way carried around its node and on to the whole group; no when it comes back different, which only
    edges that still cross can do */
-spread(plane: Arrangement, start: int, covered: list<bool>, turned: list<bool>) as bool := {
+spread(plane: Arrangement, start: int, turned: list<bool>) as bool := {
 	waiting = [start]
 	while #waiting > 0 {
 		way = waiting.pop()
@@ -322,12 +326,8 @@ spread(plane: Arrangement, start: int, covered: list<bool>, turned: list<bool>) 
 				# the right of a way is the left of the next one clockwise
 				first = plane.first[back(way)]
 				second = plane.second[back(way)]
-				if covered[next] { if plane.first[next] != first or plane.second[next] != second { return no } }
-				else {
-					cover(plane, next, first, second)
-					covered[next] = yes
-					covered[back(next)] = yes
-				}
+				if plane.first[next] == UNKNOWN { cover(plane, next, first, second) }
+				else if plane.first[next] != first or plane.second[next] != second { return no }
 				way = next
 				loop_open = way != entry
 			}
@@ -337,9 +337,9 @@ spread(plane: Arrangement, start: int, covered: list<bool>, turned: list<bool>) 
 }
 # the cover on the left of every way; no when edges still cross
 cover_all(plane: Arrangement) as bool := {
-	plane.first = fill(#plane.target, 0)
+	# no circle leads to an edge that changes no cover, and nothing asks for it
+	plane.first = plane.clockwise.map(next => if next == NONE then 0 else UNKNOWN)
 	plane.second = fill(#plane.target, 0)
-	covered = fill(#plane.target, no)
 	turned = fill(#plane.xs, no)
 	met = plane.way_out.map(way => way == NONE)
 	groups: list<int> = []
@@ -351,9 +351,7 @@ cover_all(plane: Arrangement) as bool := {
 		outside = cover_left_of(plane, tree, far_left, node)
 		way = uppermost(plane, node)
 		cover(plane, way, outside[0], outside[1])
-		covered[way] = yes
-		covered[back(way)] = yes
-		if not spread(plane, way, covered, turned) { return no }
+		if not spread(plane, way, turned) { return no }
 	}
 	yes
 }
